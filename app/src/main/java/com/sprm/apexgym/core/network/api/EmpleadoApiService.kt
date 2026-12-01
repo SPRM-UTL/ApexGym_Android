@@ -8,6 +8,7 @@ import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -263,6 +264,12 @@ data class CorteCajaDto(
     val totalSalidas: Double = 0.0,
     val totalVentas: Double = 0.0,
     val totalVentasEfectivo: Double = 0.0,
+    val totalVentasTarjeta: Double = 0.0,
+    val totalVentasTransferencia: Double = 0.0,
+    val totalVentasMercadoPago: Double = 0.0,
+    val totalVentasDigital: Double = 0.0,
+    val totalVisitas: Double = 0.0,
+    val cantidadVisitas: Int = 0,
     val diferencia: Double = 0.0,
     val estado: String? = null,
     val desgloseInicio: String? = null,
@@ -278,6 +285,7 @@ data class CorteCajaDto(
 
 data class VentaMetodoDto(
     val metodoPagoId: Int = 0,
+    val codigo: String? = null,
     val nombre: String? = null,
     val total: Double = 0.0,
     val transacciones: Int = 0
@@ -288,8 +296,13 @@ data class TotalesCajaDto(
     val transaccionesVentas: Int = 0,
     val ticketPromedio: Double = 0.0,
     val totalVentasEfectivo: Double = 0.0,
+    val totalVentasTarjeta: Double = 0.0,
+    val totalVentasTransferencia: Double = 0.0,
+    val totalVentasMercadoPago: Double = 0.0,
     val totalVentasTerminal: Double = 0.0,
     val totalVentasDigital: Double = 0.0,
+    val totalVisitas: Double = 0.0,
+    val cantidadVisitas: Int = 0,
     val ventasPorMetodoPago: List<VentaMetodoDto>? = null
 )
 
@@ -298,8 +311,16 @@ data class ResumenAperturaDto(
     val montoInicial: Double = 0.0,
     val totalEntradas: Double = 0.0,
     val totalSalidas: Double = 0.0,
+    val totalEntradasEfectivo: Double = 0.0,
+    val totalSalidasEfectivo: Double = 0.0,
     val saldoDisponible: Double = 0.0,
     val totalVentasEfectivo: Double = 0.0,
+    val totalVentasTarjeta: Double = 0.0,
+    val totalVentasTransferencia: Double = 0.0,
+    val totalVentasMercadoPago: Double = 0.0,
+    val totalVentasDigital: Double = 0.0,
+    val totalVisitas: Double = 0.0,
+    val cantidadVisitas: Int = 0,
     val movimientos: List<MovimientoCajaDto>? = null,
     val movimientosPendientes: Int = 0,
     val movimientosValidados: Int = 0,
@@ -341,6 +362,7 @@ data class VisitaDto(
     val nombreVisitante: String? = null,
     val tipoVisitaId: Int = 0,
     val costo: Double = 0.0,
+    val metodoPago: String? = null,
     val fechaHora: String? = null,
     val observaciones: String? = null,
     val tipoVisita: TipoVisitaDto? = null
@@ -349,6 +371,7 @@ data class VisitaDto(
 data class CrearVisitaRequest(
     val nombreVisitante: String,
     val tipoVisitaId: Int,
+    val metodoPago: String = "EFECTIVO",
     val observaciones: String? = null
 )
 
@@ -492,7 +515,37 @@ data class VentaDto(
     val metodoPago: MetodoPagoDto? = null,
     val detalleVenta: List<DetalleVentaItemDto>? = null,
     val transaccionesPago: List<TransaccionPagoDto>? = null,
+    val estadoEntrega: String? = null,
+    val entregadoAt: String? = null,
+    val codigoQrEntrega: String? = null,
+    val esReservaMostrador: Boolean = false,
+    val requiereCobro: Boolean = false,
+    val reservaExpiraEn: String? = null,
     val createdAt: String? = null
+)
+
+data class ValidarEntregaQrRequest(
+    val codigo: String
+)
+
+data class ConfirmarEntregaRequest(
+    val codigoMetodoPago: String? = null,
+    val montoRecibido: Double? = null,
+    val referencia: String? = null,
+    val folioVoucher: String? = null
+)
+
+data class ValidarEntregaQrResponseDto(
+    val valido: Boolean = false,
+    val puedeEntregar: Boolean = false,
+    val requiereCobro: Boolean = false,
+    val esReservaMostrador: Boolean = false,
+    val reservaExpiraEn: String? = null,
+    val yaEntregada: Boolean = false,
+    val estadoVenta: String? = null,
+    val estadoEntrega: String? = null,
+    val sucursalIdCompra: Int? = null,
+    val venta: VentaDto? = null
 )
 
 data class VentasPaginadasDto(
@@ -943,6 +996,17 @@ interface EmpleadoApiService {
     suspend fun obtenerCheckoutPagoVenta(
         @Path("id") ventaId: Int
     ): Response<ApiResponse<PagoDigitalDto>>
+
+    @POST("api/ventas/validar-entrega-qr")
+    suspend fun validarEntregaQr(
+        @Body request: ValidarEntregaQrRequest
+    ): Response<ApiResponse<ValidarEntregaQrResponseDto>>
+
+    @PATCH("api/ventas/{id}/entregar")
+    suspend fun confirmarEntregaVenta(
+        @Path("id") ventaId: Int,
+        @Body request: ConfirmarEntregaRequest = ConfirmarEntregaRequest()
+    ): Response<ApiResponse<VentaDto>>
 
     // Ventas POS (descuenta stock en backend)
     @POST("api/ventas")

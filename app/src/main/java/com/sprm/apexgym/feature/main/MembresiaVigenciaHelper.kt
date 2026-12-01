@@ -1,5 +1,6 @@
 package com.sprm.apexgym.feature.main
 
+import com.sprm.apexgym.core.network.client.ClienteMembresiaDto
 import com.sprm.apexgym.core.network.client.ClientePerfilDto
 import com.sprm.apexgym.core.network.client.MiMembresiaResponseDto
 import java.text.NumberFormat
@@ -10,7 +11,35 @@ import java.util.Locale
 
 object MembresiaVigenciaHelper {
 
-    const val DIAS_ALERTA_POR_VENCER = 5L
+    const val DIAS_ALERTA_POR_VENCER = 7L
+
+    fun construirMensajeEstadoMembresia(
+        estadoNombre: String,
+        descripcionEstado: String?,
+        diasRestantes: Long?,
+        renovacionAutomatica: Boolean,
+        tieneRenovacionProgramada: Boolean = false
+    ): String = buildString {
+        append(estadoNombre)
+        if (!descripcionEstado.isNullOrBlank()) {
+            append(" • ")
+            append(descripcionEstado)
+        }
+        when {
+            tieneRenovacionProgramada -> {
+                append(". Tienes un nuevo plan programado que iniciará automáticamente al concluir el actual.")
+            }
+            diasRestantes != null && diasRestantes == 0L -> {
+                append(". Tu membresía vence hoy; puedes renovarla desde la sección de Membresías.")
+            }
+            diasRestantes != null && diasRestantes in 1L..DIAS_ALERTA_POR_VENCER -> {
+                append(". Tu membresía vence pronto; puedes renovarla desde la sección de Membresías.")
+            }
+            renovacionAutomatica -> {
+                append(". Se renovará automáticamente al concluir el periodo actual.")
+            }
+        }
+    }
 
     data class ResumenHeroMembresia(
         val badgeTexto: String,
@@ -26,15 +55,26 @@ object MembresiaVigenciaHelper {
         val porcentajeCompletado: Int
     )
 
-    fun calcularDiasRestantes(fechaFinIso: String?, hoy: LocalDate = LocalDate.now()): Long? {
-        if (fechaFinIso.isNullOrBlank()) return null
+    fun parsearFechaLocal(fechaIso: String?): LocalDate? {
+        val raw = fechaIso?.trim()?.take(10)?.takeIf { it.isNotEmpty() } ?: return null
         return try {
-            val fechaStr = fechaFinIso.trim().take(10)
-            val fin = LocalDate.parse(fechaStr)
-            ChronoUnit.DAYS.between(hoy, fin)
+            LocalDate.parse(raw)
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun esMembresiaProgramada(item: ClienteMembresiaDto?, hoy: LocalDate = LocalDate.now()): Boolean {
+        if (item == null) return false
+        val inicio = parsearFechaLocal(item.fechaInicio) ?: return false
+        if (!inicio.isAfter(hoy)) return false
+        val estado = item.estadoMembresia?.nombre?.trim()?.lowercase(Locale.getDefault()).orEmpty()
+        return estado != "cancelada" && estado != "vencida"
+    }
+
+    fun calcularDiasRestantes(fechaFinIso: String?, hoy: LocalDate = LocalDate.now()): Long? {
+        val fin = parsearFechaLocal(fechaFinIso) ?: return null
+        return ChronoUnit.DAYS.between(hoy, fin)
     }
 
     fun calcularProgreso(
@@ -181,15 +221,44 @@ object MembresiaVigenciaHelper {
                 else -> "Plan de ${activa.tipoMembresia?.duracionDias ?: 30} días • Toca para ver detalle"
             }
 
+            val programadaSiguiente = data.membresiasProgramadas
+                .orEmpty()
+                .filter { esMembresiaProgramada(it, hoy) }
+                .minByOrNull { parsearFechaLocal(it.fechaInicio) ?: LocalDate.MAX }
+
+            val subtituloConProgramada = if (programadaSiguiente != null) {
+                "$subtituloTexto • Próxima: ${formatearFechaCorta(programadaSiguiente.fechaInicio)}"
+            } else {
+                subtituloTexto
+            }
+
             return ResumenHeroMembresia(
                 badgeTexto = badgeTexto,
-                subtituloTexto = subtituloTexto,
+                subtituloTexto = subtituloConProgramada,
                 esVigente = dias == null || dias >= 0L,
                 porVencer = dias != null && dias in 0L..DIAS_ALERTA_POR_VENCER
             )
         }
 
-        val ultima = data?.historial?.firstOrNull()
+        val programada = data?.membresiasProgramadas
+            .orEmpty()
+            .filter { esMembresiaProgramada(it, hoy) }
+            .minByOrNull { parsearFechaLocal(it.fechaInicio) ?: LocalDate.MAX }
+        if (programada != null) {
+            val planNombre = programada.tipoMembresia?.nombre?.trim()?.takeIf { it.isNotEmpty() } ?: "Membresía"
+            val inicioStr = formatearFechaCorta(programada.fechaInicio)
+            val finStr = formatearFechaCorta(programada.fechaFin)
+            return ResumenHeroMembresia(
+                badgeTexto = "PROGRAMADA",
+                subtituloTexto = "$planNombre • Inicia el $inicioStr (hasta $finStr)",
+                esVigente = false,
+                porVencer = false
+            )
+        }
+
+        val ultima = data?.historial
+            .orEmpty()
+            .firstOrNull { !esMembresiaProgramada(it, hoy) }
         val subtituloInactiva = if (ultima != null && !ultima.fechaFin.isNullOrBlank()) {
             "Última vigencia: ${formatearFechaCorta(ultima.fechaFin)} • Ver detalle y planes"
         } else {

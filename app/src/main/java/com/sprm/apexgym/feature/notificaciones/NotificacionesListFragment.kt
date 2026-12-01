@@ -29,6 +29,8 @@ import com.sprm.apexgym.core.network.repository.NotificacionRepository
 import com.sprm.apexgym.core.network.repository.ResultadoNotificaciones
 import com.sprm.apexgym.core.notifications.ApexGymMessagingService
 import com.sprm.apexgym.core.session.SessionManager
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentNotificacionesListBinding
 import kotlinx.coroutines.launch
 
@@ -47,9 +49,13 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
     private var tipoSeleccionado: String? = null
     private var textoBusqueda: String = ""
     private var cargando: Boolean = false
+    private var cargandoMas: Boolean = false
+    private var paginaActual: Int = 1
+    private var hayMasPaginas: Boolean = false
     private var recargaPendiente: Boolean = false
     private var primerResume: Boolean = true
     private var receiverRegistrado: Boolean = false
+    private val limitePorPagina: Int = 25
 
     private val notificacionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -63,7 +69,7 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener { popSeguro() }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
         binding.swipeRefresh.setOnRefreshListener { cargarNotificaciones(silencioso = true) }
 
@@ -75,6 +81,7 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
         configurarTabs()
         configurarBusqueda()
         binding.btnMarcarTodasLeidas.setOnClickListener { marcarTodasLeidas() }
+        binding.btnCargarMasNotificaciones.setOnClickListener { cargarMasNotificaciones() }
 
         primerResume = true
         cargarNotificaciones()
@@ -174,7 +181,8 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val resultado = repositorio.listar()
+            paginaActual = 1
+            val resultado = repositorio.listar(pagina = 1, limite = limitePorPagina)
             cargando = false
             if (!isAdded || view == null) return@launch
             binding.swipeRefresh.isRefreshing = false
@@ -182,11 +190,13 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
             when (resultado) {
                 is ResultadoNotificaciones.Exito -> {
                     notificaciones = resultado.datos
+                    hayMasPaginas = resultado.datos.size >= limitePorPagina
                     actualizarContador(notificaciones.count { it.estaPendiente })
                     renderizar()
                 }
 
                 is ResultadoNotificaciones.Error -> {
+                    hayMasPaginas = false
                     if (!silencioso || notificaciones.isEmpty()) {
                         notificaciones = emptyList()
                         actualizarContador(0)
@@ -207,6 +217,35 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
         }
     }
 
+    private fun cargarMasNotificaciones() {
+        if (cargando || cargandoMas || !hayMasPaginas) return
+        cargandoMas = true
+        binding.btnCargarMasNotificaciones.isEnabled = false
+        binding.btnCargarMasNotificaciones.text = "Cargando…"
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val siguientePagina = paginaActual + 1
+            val resultado = repositorio.listar(pagina = siguientePagina, limite = limitePorPagina)
+            cargandoMas = false
+            if (!isAdded || view == null) return@launch
+            binding.btnCargarMasNotificaciones.isEnabled = true
+            binding.btnCargarMasNotificaciones.text = "Cargar más notificaciones"
+
+            if (resultado is ResultadoNotificaciones.Exito) {
+                val nuevas = resultado.datos
+                val idsExistentes = notificaciones.map { it.id }.toHashSet()
+                val agregadas = nuevas.filter { idsExistentes.add(it.id) }
+                if (agregadas.isNotEmpty()) {
+                    notificaciones = notificaciones + agregadas
+                    paginaActual = siguientePagina
+                }
+                hayMasPaginas = nuevas.size >= limitePorPagina
+                actualizarContador(notificaciones.count { it.estaPendiente })
+                renderizar()
+            }
+        }
+    }
+
     private fun renderizar() {
         if (!isAdded) return
 
@@ -219,6 +258,7 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
         binding.llNotificacionesContainer.removeAllViews()
 
         if (filtradas.isEmpty()) {
+            binding.btnCargarMasNotificaciones.visibility = View.GONE
             val hayNotificaciones = notificaciones.isNotEmpty()
             mostrarEstado(
                 titulo = if (hayNotificaciones) "Sin resultados" else "No tienes notificaciones",
@@ -236,6 +276,7 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
         filtradas.forEach { notificacion ->
             binding.llNotificacionesContainer.addView(crearTarjeta(notificacion))
         }
+        binding.btnCargarMasNotificaciones.visibility = if (hayMasPaginas) View.VISIBLE else View.GONE
     }
 
     private fun actualizarContador(noLeidas: Int) {
@@ -604,16 +645,7 @@ class NotificacionesListFragment : BaseFragment<FragmentNotificacionesListBindin
     }
 
     private fun navegar(fragmento: androidx.fragment.app.Fragment) {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, fragmento)
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(fragmento, hideCurrent = true)
     }
 
     private fun dp(valor: Int): Int = TypedValue.applyDimension(

@@ -45,7 +45,11 @@ class MovimientosCajaFragment : BaseFragment<FragmentMovimientosCajaBinding>() {
         aperturaId = arguments?.getInt(ARG_APERTURA_ID, 0) ?: 0
 
         binding.rvMovimientos.layoutManager = LinearLayoutManager(requireContext())
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener {
+            if (!parentFragmentManager.isStateSaved && parentFragmentManager.backStackEntryCount > 0) {
+                parentFragmentManager.popBackStack()
+            }
+        }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
         binding.swipeRefresh.setOnRefreshListener { cargarMovimientos() }
 

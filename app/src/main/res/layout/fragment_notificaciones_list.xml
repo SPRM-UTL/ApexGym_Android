@@ -191,6 +191,20 @@
             android:layout_height="wrap_content"
             android:orientation="vertical" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCargarMasNotificaciones"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:text="Cargar más notificaciones"
+            android:textAllCaps="false"
+            android:textColor="@color/apex_orange"
+            android:visibility="gone"
+            app:cornerRadius="22dp"
+            app:strokeColor="@color/apex_orange"
+            app:strokeWidth="1dp" />
+
         <androidx.viewpager2.widget.ViewPager2
             android:id="@+id/vpNotificacionesTabs"
             android:layout_width="match_parent"

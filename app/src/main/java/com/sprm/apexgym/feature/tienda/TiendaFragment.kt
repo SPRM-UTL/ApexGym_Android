@@ -35,6 +35,8 @@ import com.sprm.apexgym.core.network.client.RetrofitClient
 import com.sprm.apexgym.core.network.client.ServicioClienteDto
 import com.sprm.apexgym.core.network.dataExitosa
 import com.sprm.apexgym.core.network.formatearMonedaSinSufijo
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentTiendaBinding
 import com.sprm.apexgym.feature.main.CartManager
 import com.sprm.apexgym.feature.main.ProductDetailBottomSheetFragment
@@ -79,24 +81,14 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
         binding.rvServices.isNestedScrollingEnabled = false
 
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
-        binding.swipeRefresh.setOnRefreshListener { cargarCatalogo() }
+        binding.swipeRefresh.setOnRefreshListener { cargarCatalogo(silencioso = productos.isNotEmpty() || servicios.isNotEmpty()) }
 
         view.findViewWithTag<View>("fl_back_tienda")?.setOnClickListener {
-            parentFragmentManager.popBackStack()
+            popSeguro()
         }
-
         binding.flCartButton.setOnClickListener { abrirCarrito() }
         binding.flHistoryButton.setOnClickListener {
-            parentFragmentManager.beginTransaction()
-                .setCustomAnimations(
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-                .replace(R.id.fragment_container, HistorialComprasFragment())
-                .addToBackStack(null)
-                .commit()
+            navigateToSubscreen(HistorialComprasFragment(), hideCurrent = true)
         }
 
         binding.btnTabPosProductos.setOnClickListener { seleccionarSeccion(serviciosTab = false) }
@@ -123,12 +115,19 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
         cargarCatalogo()
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            cargarCatalogo(silencioso = productos.isNotEmpty() || servicios.isNotEmpty())
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (omitirPrimerResume) {
             omitirPrimerResume = false
-        } else if (view != null) {
-            cargarCatalogo()
+        } else if (view != null && !isHidden) {
+            cargarCatalogo(silencioso = productos.isNotEmpty() || servicios.isNotEmpty())
         }
     }
 
@@ -160,8 +159,10 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
         }
     }
 
-    private fun cargarCatalogo() {
-        mostrarCargando()
+    private fun cargarCatalogo(silencioso: Boolean = false) {
+        if (!silencioso || (productos.isEmpty() && servicios.isEmpty())) {
+            mostrarCargando()
+        }
 
         viewLifecycleOwner.lifecycleScope.launch {
             val productosDeferred = async {
@@ -281,6 +282,16 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
         }
     }
 
+    private fun esProductoNoDisponible(producto: ProductoClienteDto): Boolean {
+        val inactivo = !producto.estado.isNullOrBlank() && !producto.estado.equals("activo", ignoreCase = true)
+        return !producto.disponibleCompra || producto.stockActual <= 0 || inactivo
+    }
+
+    private fun esServicioNoDisponible(servicio: ServicioClienteDto): Boolean {
+        val inactivo = !servicio.estado.isNullOrBlank() && !servicio.estado.equals("activo", ignoreCase = true)
+        return !servicio.disponibleCompra || inactivo
+    }
+
     private fun renderizarProductos() {
         val filtrados = productos.filter { prod ->
             val coincideCategoria = categoriaSeleccionada == "Todos" ||
@@ -290,7 +301,7 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
                 prod.codigoBarras.orEmpty().contains(textoBusqueda, ignoreCase = true) ||
                 prod.categoria?.nombre.orEmpty().contains(textoBusqueda, ignoreCase = true)
             coincideCategoria && coincideBusqueda
-        }.sortedBy { it.stockActual <= 0 }
+        }.sortedBy { esProductoNoDisponible(it) }
 
         productoAdapter.actualizar(filtrados)
         binding.tvProductCount.text = if (filtrados.size == 1) {
@@ -314,7 +325,7 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
             textoBusqueda.isEmpty() ||
                 serv.nombre.contains(textoBusqueda, ignoreCase = true) ||
                 serv.descripcion.orEmpty().contains(textoBusqueda, ignoreCase = true)
-        }
+        }.sortedBy { esServicioNoDisponible(it) }
 
         servicioAdapter.actualizar(filtrados)
         binding.tvServiceCount.text = if (filtrados.size == 1) {
@@ -504,7 +515,8 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
         override fun onBindViewHolder(holder: ProductoViewHolder, position: Int) {
             val producto = items[position]
             val context = holder.itemView.context
-            val agotado = producto.stockActual <= 0
+            val sinStock = producto.stockActual <= 0
+            val agotado = esProductoNoDisponible(producto)
             val precioNeto = CalculoVentaPos.precioConDescuento(
                 producto.precioVenta,
                 producto.descuentoPorcentaje
@@ -521,7 +533,7 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
             holder.tvMeta.text = buildString {
                 append(producto.categoria?.nombre ?: "General")
                 if (agotado) {
-                    append(" • Agotado")
+                    append(if (sinStock) " • Agotado" else " • No disponible")
                 } else {
                     append(" • Stock: ${producto.stockActual}")
                 }
@@ -565,7 +577,7 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
             if (agotado) {
                 holder.imgBox.addView(
                     TextView(context).apply {
-                        text = "AGOTADO"
+                        text = if (sinStock) "AGOTADO" else "NO DISPONIBLE"
                         setTextColor(Color.WHITE)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
                         setTypeface(typeface, Typeface.BOLD)
@@ -583,24 +595,21 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
             }
             cargarImagen(producto.imagenUrl, holder.imgBox, desaturar = agotado)
 
+            val mensajeBloqueo = if (sinStock) {
+                "${producto.nombre} está agotado temporalmente."
+            } else {
+                "${producto.nombre} no está disponible para venta."
+            }
             holder.card.setOnClickListener {
                 if (agotado) {
-                    Toast.makeText(
-                        context,
-                        "${producto.nombre} está agotado temporalmente.",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(context, mensajeBloqueo, Toast.LENGTH_SHORT).show()
                 } else {
                     abrirDetalleProducto(producto)
                 }
             }
             holder.btnAdd.setOnClickListener {
                 if (agotado) {
-                    Toast.makeText(
-                        context,
-                        "${producto.nombre} está agotado temporalmente.",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(context, mensajeBloqueo, Toast.LENGTH_SHORT).show()
                 } else {
                     agregarProducto(holder.producto ?: producto)
                 }
@@ -722,11 +731,30 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
         override fun onBindViewHolder(holder: ServicioViewHolder, position: Int) {
             val servicio = items[position]
             val context = holder.itemView.context
+            val noDisponible = esServicioNoDisponible(servicio)
             holder.servicio = servicio
+            holder.card.alpha = if (noDisponible) 0.65f else 1f
+            holder.card.setCardBackgroundColor(
+                if (noDisponible) Color.parseColor("#F1F5F9")
+                else ContextCompat.getColor(context, R.color.white)
+            )
             holder.tvNombre.text = servicio.nombre
-            holder.tvDescripcion.text = servicio.descripcion?.takeIf { it.isNotBlank() }
-                ?: "Servicio disponible en sucursal ApexGym"
+            holder.tvDescripcion.text = if (noDisponible) {
+                "No disponible para venta"
+            } else {
+                servicio.descripcion?.takeIf { it.isNotBlank() }
+                    ?: "Servicio disponible en sucursal ApexGym"
+            }
             holder.tvPrecio.text = "${servicio.precio.formatearMonedaSinSufijo()} MXN"
+            holder.tvPrecio.setTextColor(
+                ContextCompat.getColor(
+                    context,
+                    if (noDisponible) R.color.apex_text_secondary else R.color.apex_orange
+                )
+            )
+            holder.btnAdd.setBackgroundResource(
+                if (noDisponible) R.drawable.bg_chip_unselected else R.drawable.bg_circle_orange
+            )
 
             holder.iconBox.tag = null
             holder.iconBox.removeAllViews()
@@ -736,15 +764,30 @@ class TiendaFragment : BaseFragment<FragmentTiendaBinding>() {
                     setImageResource(R.drawable.ic_fitness_service)
                     ImageViewCompat.setImageTintList(
                         this,
-                        ColorStateList.valueOf(ContextCompat.getColor(context, R.color.apex_orange))
+                        ColorStateList.valueOf(
+                            ContextCompat.getColor(
+                                context,
+                                if (noDisponible) R.color.apex_nav_inactive else R.color.apex_orange
+                            )
+                        )
                     )
                 }
             )
-            cargarImagen(servicio.imagenUrl, holder.iconBox)
+            cargarImagen(servicio.imagenUrl, holder.iconBox, desaturar = noDisponible)
 
-            holder.card.setOnClickListener { abrirDetalleServicio(servicio) }
+            holder.card.setOnClickListener {
+                if (noDisponible) {
+                    Toast.makeText(context, "${servicio.nombre} no está disponible para venta.", Toast.LENGTH_SHORT).show()
+                } else {
+                    abrirDetalleServicio(servicio)
+                }
+            }
             holder.btnAdd.setOnClickListener {
-                agregarServicio(holder.servicio ?: servicio)
+                if (noDisponible) {
+                    Toast.makeText(context, "${servicio.nombre} no está disponible para venta.", Toast.LENGTH_SHORT).show()
+                } else {
+                    agregarServicio(holder.servicio ?: servicio)
+                }
             }
         }
 

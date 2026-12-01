@@ -51,6 +51,7 @@ import com.sprm.apexgym.core.network.client.TipoMembresiaDto
 import com.sprm.apexgym.core.network.repository.NotificacionRepository
 import com.sprm.apexgym.core.network.repository.ResultadoNotificaciones
 import com.sprm.apexgym.core.ui.SkeletonViewHelper
+import com.sprm.apexgym.core.ui.navigateToSubscreen
 import com.sprm.apexgym.feature.tienda.CalculoVentaPos
 import com.sprm.apexgym.feature.tienda.HistorialComprasFragment
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +82,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private var textoBusqueda: String = ""
     private var cartListener: (() -> Unit)? = null
     private var notificacionReceiverRegistrado = false
+    private var primerResumeNotifs = true
     private val notificacionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             view?.let { cargarContadorNotificaciones(it) }
@@ -118,20 +120,12 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
         val flNotifications = view.findViewById<View>(R.id.flNotifications)
         flNotifications?.setOnClickListener {
-            parentFragmentManager.beginTransaction()
-                .setCustomAnimations(
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-                .replace(
-                    R.id.fragment_container,
-                    com.sprm.apexgym.feature.notificaciones.NotificacionesListFragment()
-                )
-                .addToBackStack(null)
-                .commit()
+            navigateToSubscreen(
+                target = com.sprm.apexgym.feature.notificaciones.NotificacionesListFragment(),
+                hideCurrent = true
+            )
         }
+        primerResumeNotifs = true
         cargarContadorNotificaciones(view)
 
         val flCartHeader = view.findViewById<View>(R.id.flCartHeader)
@@ -403,16 +397,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             }
         }
         val openHistorialComprasListener = View.OnClickListener {
-            parentFragmentManager.beginTransaction()
-                .setCustomAnimations(
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-                .replace(R.id.fragment_container, HistorialComprasFragment())
-                .addToBackStack(null)
-                .commit()
+            navigateToSubscreen(
+                target = HistorialComprasFragment(),
+                hideCurrent = true
+            )
         }
         view.findViewById<View>(R.id.cardPagos)?.setOnClickListener(openHistorialComprasListener)
         view.findViewById<View>(R.id.btnPagarMockup)?.setOnClickListener(openHistorialComprasListener)
@@ -498,6 +486,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         }
         view.findViewById<View>(R.id.cardHeroMembership)?.setOnClickListener(openMembresiaDetailListener)
         view.findViewById<View>(R.id.btnHeroArrow)?.setOnClickListener(openMembresiaDetailListener)
+        view.findViewById<View>(R.id.cardMembresiaEstadoActual)?.setOnClickListener(openMembresiaDetailListener)
+        view.findViewById<View>(R.id.tvMembresiaVerHistorial)?.setOnClickListener {
+            navigateToSubscreen(target = HistorialMembresiasFragment(), hideCurrent = true)
+        }
 
         childFragmentManager.setFragmentResultListener(
             MembresiaDetailBottomSheetFragment.RESULT_KEY_ACCION_MEMBRESIA,
@@ -1353,6 +1345,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val tvMembresiaDiasRestantesTexto = rootView.findViewById<TextView>(R.id.tvMembresiaDiasRestantesTexto)
         val tvMembresiaFechaInicio = rootView.findViewById<TextView>(R.id.tvMembresiaFechaInicio)
         val tvMembresiaFechaFin = rootView.findViewById<TextView>(R.id.tvMembresiaFechaFin)
+        val pbMembresiaVigencia = rootView.findViewById<android.widget.ProgressBar>(R.id.pbMembresiaVigencia)
+        val tvMembresiaProgramadaBanner = rootView.findViewById<TextView>(R.id.tvMembresiaProgramadaBanner)
+        val btnMembresiaAbrirQr = rootView.findViewById<View>(R.id.btnMembresiaAbrirQr)
         val tvMembresiaPlanesEmpty = rootView.findViewById<TextView>(R.id.tvMembresiaPlanesEmpty)
         val llMembresiaPlanesContainer = rootView.findViewById<LinearLayout>(R.id.llMembresiaPlanesContainer)
 
@@ -1363,6 +1358,17 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         }
 
         val activa = miMembresiaData?.membresiaActiva
+        val programadas = miMembresiaData?.membresiasProgramadas.orEmpty()
+        if (programadas.isNotEmpty()) {
+            val primeraProg = programadas.first()
+            val planProg = primeraProg.tipoMembresia?.nombre ?: "Nuevo plan"
+            val inicioProg = formatearFechaCorta(primeraProg.fechaInicio)
+            tvMembresiaProgramadaBanner?.visibility = View.VISIBLE
+            tvMembresiaProgramadaBanner?.text = "Plan programado: $planProg (inicia $inicioProg)"
+        } else {
+            tvMembresiaProgramadaBanner?.visibility = View.GONE
+        }
+
         if (activa != null) {
             val estadoNombre = (activa.estadoMembresia?.nombre ?: "VIGENTE").uppercase(Locale.getDefault())
             tvMembresiaEstadoBadge?.text = "MEMBRESÍA $estadoNombre"
@@ -1374,17 +1380,29 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             tvMembresiaPlanActualNombre?.text = activa.tipoMembresia?.nombre ?: "Plan Activo ApexGym"
 
             val diasRestantes = calcularDiasRestantes(activa.fechaFin)
+            val progreso = MembresiaVigenciaHelper.calcularProgreso(
+                fechaInicioIso = activa.fechaInicio,
+                fechaFinIso = activa.fechaFin,
+                duracionDiasPlan = activa.tipoMembresia?.duracionDias
+            )
+            pbMembresiaVigencia?.visibility = View.VISIBLE
+            pbMembresiaVigencia?.progress = progreso?.porcentajeCompletado ?: 0
+
             if (diasRestantes != null) {
                 tvMembresiaDiasRestantesNumero?.text = diasRestantes.coerceAtLeast(0).toString()
-                tvMembresiaDiasRestantesTexto?.text = if (diasRestantes == 1L) {
-                    "día restante de vigencia"
-                } else {
-                    "días restantes de vigencia"
+                tvMembresiaDiasRestantesTexto?.text = when {
+                    diasRestantes == 0L -> "Vence hoy"
+                    diasRestantes < 0L -> "Vencida"
+                    diasRestantes == 1L -> "día restante de vigencia"
+                    else -> "días restantes de vigencia"
                 }
             } else {
                 tvMembresiaDiasRestantesNumero?.text = (activa.tipoMembresia?.duracionDias ?: 30).toString()
                 tvMembresiaDiasRestantesTexto?.text = "días de duración del plan"
             }
+
+            btnMembresiaAbrirQr?.visibility =
+                if (diasRestantes == null || diasRestantes >= 0L) View.VISIBLE else View.GONE
 
             tvMembresiaFechaInicio?.text = formatearFechaCorta(activa.fechaInicio)
             tvMembresiaFechaFin?.text = formatearFechaCorta(activa.fechaFin)
@@ -1394,6 +1412,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             tvMembresiaPlanActualNombre?.text = "Activa tu plan en ApexGym"
             tvMembresiaDiasRestantesNumero?.text = "0"
             tvMembresiaDiasRestantesTexto?.text = "días vigentes • Elige un plan abajo"
+            pbMembresiaVigencia?.visibility = View.GONE
+            btnMembresiaAbrirQr?.visibility = View.GONE
             tvMembresiaFechaInicio?.text = "Sin registro"
             tvMembresiaFechaFin?.text = "Sin vigencia"
         }
@@ -1809,10 +1829,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                     ?: "Socio ApexGym"
 
                 val planNombre = data.membresia?.tipoMembresia?.nombre?.uppercase(Locale.getDefault())
-                tvBadge?.text = if (data.vigente) {
-                    if (!planNombre.isNullOrBlank()) "MEMBRESÍA VIGENTE • $planNombre" else "MEMBRESÍA VIGENTE"
-                } else {
-                    "SIN MEMBRESÍA VIGENTE"
+                val esProgramadaQr = !data.vigente && (
+                    data.estadoAcceso.equals("PROGRAMADA", ignoreCase = true) ||
+                        data.mensaje?.contains("programada", ignoreCase = true) == true
+                    )
+                tvBadge?.text = when {
+                    data.vigente -> if (!planNombre.isNullOrBlank()) "MEMBRESÍA VIGENTE • $planNombre" else "MEMBRESÍA VIGENTE"
+                    esProgramadaQr -> if (!planNombre.isNullOrBlank()) "MEMBRESÍA PROGRAMADA • $planNombre" else "MEMBRESÍA PROGRAMADA"
+                    else -> "SIN MEMBRESÍA VIGENTE"
                 }
                 tvNombre?.text = nombreCompleto
                 val diasQr = MembresiaVigenciaHelper
@@ -1907,7 +1931,18 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     override fun onResume() {
         super.onResume()
-        view?.let { cargarContadorNotificaciones(it) }
+        if (primerResumeNotifs) {
+            primerResumeNotifs = false
+        } else if (!isHidden) {
+            view?.let { cargarContadorNotificaciones(it) }
+        }
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && isAdded) {
+            view?.let { cargarContadorNotificaciones(it) }
+        }
     }
 
     override fun onStop() {

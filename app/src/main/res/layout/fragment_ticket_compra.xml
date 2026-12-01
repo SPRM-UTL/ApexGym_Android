@@ -4,7 +4,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/apex_bg_screen"
+    android:clickable="true"
     android:clipToPadding="false"
+    android:focusable="true"
     android:overScrollMode="never"
     android:paddingBottom="100dp">
 
@@ -15,7 +17,6 @@
         android:paddingHorizontal="18dp"
         android:paddingTop="16dp">
 
-        <!-- Header with Back/Close -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
@@ -28,7 +29,10 @@
                 android:layout_width="46dp"
                 android:layout_height="46dp"
                 android:background="@drawable/bg_circle_white_elevated"
-                android:elevation="2dp">
+                android:clickable="true"
+                android:elevation="2dp"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackgroundBorderless">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -64,7 +68,6 @@
             </FrameLayout>
         </LinearLayout>
 
-        <!-- Ticket Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cvTicket"
             android:layout_width="match_parent"
@@ -120,7 +123,6 @@
                     android:layout_marginBottom="16dp"
                     android:background="@color/apex_stroke_light" />
 
-                <!-- Ticket Info -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -179,7 +181,6 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Client Info -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -220,7 +221,6 @@
                     android:layout_marginBottom="16dp"
                     android:background="@color/apex_stroke_light" />
 
-                <!-- Items -->
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -243,7 +243,6 @@
                     android:layout_marginBottom="16dp"
                     android:background="@color/apex_stroke_light" />
 
-                <!-- Totals -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -345,7 +344,6 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Payment Methods Used -->
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
@@ -383,16 +381,30 @@
                     android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/tvTicketEstadoEntrega"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:paddingHorizontal="8dp"
+                        android:text="Pendiente de entrega"
+                        android:textColor="@color/apex_orange"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvQrVerificationTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Verificar autenticidad"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text="Código QR para recoger en mostrador"
                         android:textColor="@color/apex_text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="11.5sp" />
 
                     <FrameLayout
                         android:id="@+id/flQrVerification"
-                        android:layout_width="120dp"
-                        android:layout_height="120dp"
+                        android:layout_width="148dp"
+                        android:layout_height="148dp"
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_qr_white_card"
                         android:padding="12dp">

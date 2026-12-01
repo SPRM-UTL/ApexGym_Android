@@ -60,7 +60,9 @@ interface NotificacionApiService {
     @GET("api/notificaciones")
     suspend fun listarNotificaciones(
         @Query("estado") estado: String? = null,
-        @Query("tipo") tipo: String? = null
+        @Query("tipo") tipo: String? = null,
+        @Query("pagina") pagina: Int? = null,
+        @Query("limite") limite: Int? = null
     ): Response<ApiResponse<List<NotificacionDto>>>
 
     @GET("api/notificaciones/no-leidas/count")

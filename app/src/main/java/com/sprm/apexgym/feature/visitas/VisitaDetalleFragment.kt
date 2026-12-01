@@ -26,17 +26,23 @@ class VisitaDetalleFragment : BaseFragment<FragmentVisitaDetalleBinding>() {
 
         primerResume = true
         visitaId = arguments?.getInt(ARG_VISITA_ID, 0) ?: 0
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener {
+            parentFragmentManager.let { fm ->
+                if (!fm.isStateSaved && fm.backStackEntryCount > 0) fm.popBackStack()
+            }
+        }
         binding.flEdit.setOnClickListener {
             if (visitaId > 0) {
                 parentFragmentManager.beginTransaction()
+                    .setReorderingAllowed(true)
                     .setCustomAnimations(
-                        android.R.anim.fade_in,
-                        android.R.anim.fade_out,
-                        android.R.anim.fade_in,
-                        android.R.anim.fade_out
+                        R.anim.nav_enter,
+                        R.anim.nav_exit,
+                        R.anim.nav_pop_enter,
+                        R.anim.nav_pop_exit
                     )
-                    .replace(R.id.fragment_container, CrearEditarVisitaFragment.newInstance(visitaId))
+                    .hide(this)
+                    .add(R.id.fragment_container, CrearEditarVisitaFragment.newInstance(visitaId))
                     .addToBackStack(null)
                     .commit()
             } else {
@@ -91,10 +97,15 @@ class VisitaDetalleFragment : BaseFragment<FragmentVisitaDetalleBinding>() {
         binding.tvVisitaOrigen.setBackgroundResource(
             if (visita.costo > 0) R.drawable.bg_badge_orange else R.drawable.bg_badge_green
         )
+        val etiquetaMetodo = when (visita.metodoPago?.trim()?.uppercase()) {
+            "TARJETA" -> "Tarjeta"
+            "TRANSFERENCIA" -> "Transferencia"
+            else -> "Efectivo"
+        }
         binding.tvVisitaTelDetalle.text = fechaFormateada
         binding.tvVisitaEmailDetalle.text = tipoNombre
         binding.tvVisitaDireccionDetalle.text = if (visita.costo > 0) {
-            "${visita.costo.formatearMonedaSinSufijo()} MXN"
+            "${visita.costo.formatearMonedaSinSufijo()} MXN • $etiquetaMetodo"
         } else {
             "Sin costo"
         }

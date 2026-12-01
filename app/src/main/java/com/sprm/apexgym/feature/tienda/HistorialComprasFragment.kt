@@ -1,5 +1,7 @@
 package com.sprm.apexgym.feature.tienda
 
+import android.app.DatePickerDialog
+import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.TextUtils
@@ -16,7 +18,11 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.sprm.apexgym.R
 import com.sprm.apexgym.core.base.BaseFragment
 import com.sprm.apexgym.core.network.api.TransaccionPagoDto
@@ -26,20 +32,29 @@ import com.sprm.apexgym.core.network.dataExitosa
 import com.sprm.apexgym.core.network.formatearFecha
 import com.sprm.apexgym.core.network.formatearMonedaSinSufijo
 import com.sprm.apexgym.core.session.SessionManager
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentHistorialComprasBinding
+import com.sprm.apexgym.feature.main.SucursalSelectorBottomSheetFragment
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Locale
+import java.time.LocalDate
+import java.util.Calendar
 
 class HistorialComprasFragment : BaseFragment<FragmentHistorialComprasBinding>() {
 
     private var ventas: List<VentaDto> = emptyList()
     private var transacciones: List<TransaccionPagoDto> = emptyList()
     private var filtroSeleccionado: String = "Todas"
+    private var filtroFechaIso: String? = null
+    private var filtroEstadoAvanzado: String? = null
+    private var filtroMetodoAvanzado: String? = null
+    private var filtroEntregaAvanzado: String? = null
     private var textoBusqueda: String = ""
     private var paginaActual: Int = 1
+    private var ultimaSucursalCargada: Int = -1
+    private var yaCargoDatos: Boolean = false
     private val chips = mutableListOf<TextView>()
     private val adapter = TransaccionesAdapter()
 
@@ -49,17 +64,34 @@ class HistorialComprasFragment : BaseFragment<FragmentHistorialComprasBinding>()
         super.onViewCreated(view, savedInstanceState)
 
         val esEmpleado = SessionManager.esEmpleado(requireContext())
-        binding.tvHistorialTitle.text = if (esEmpleado) "Historial de Ventas" else "Historial de Compras"
+        val sucursalNombre = SessionManager.obtenerSucursalNombre(requireContext()).trim()
+        binding.tvHistorialTitle.text = if (esEmpleado && sucursalNombre.isNotBlank()) {
+            "Historial de Ventas • $sucursalNombre"
+        } else if (esEmpleado) {
+            "Historial de Ventas"
+        } else {
+            "Historial de Compras"
+        }
         binding.etSearchPurchases.hint = if (esEmpleado) {
             "Buscar venta, cliente, producto o ticket..."
         } else {
             "Buscar compra, producto o ticket..."
         }
 
-        binding.flBack.setOnClickListener { parentFragmentManager.popBackStack() }
-        binding.flFilter.visibility = View.INVISIBLE
+        binding.flBack.setOnClickListener { popSeguro() }
+        binding.flFilter.visibility = View.VISIBLE
+        binding.flFilter.setOnClickListener { abrirModalFiltrosAvanzados() }
+        actualizarIndicadorFiltro()
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
-        binding.swipeRefresh.setOnRefreshListener { cargarTransacciones() }
+        binding.swipeRefresh.setOnRefreshListener { cargarTransacciones(silencioso = yaCargoDatos) }
+
+        parentFragmentManager.setFragmentResultListener(
+            SucursalSelectorBottomSheetFragment.RESULT_KEY_SUCURSAL_ACTUALIZADA,
+            viewLifecycleOwner
+        ) { _, _ ->
+            actualizarTituloSucursal()
+            cargarTransacciones(silencioso = false)
+        }
 
         binding.rvHistorialCompras.layoutManager = LinearLayoutManager(requireContext())
         binding.rvHistorialCompras.adapter = adapter
@@ -85,20 +117,58 @@ class HistorialComprasFragment : BaseFragment<FragmentHistorialComprasBinding>()
         cargarTransacciones()
     }
 
-    private fun cargarTransacciones() {
+    private fun actualizarTituloSucursal() {
         val esEmpleado = SessionManager.esEmpleado(requireContext())
-        binding.rvHistorialCompras.visibility = View.GONE
-        binding.llPaginacionHistorial.visibility = View.GONE
-        binding.llEmptyCompras.visibility = View.VISIBLE
-        textoEstado(binding.llEmptyCompras, 1)?.text =
-            if (esEmpleado) "Cargando ventas…" else "Cargando compras…"
-        textoEstado(binding.llEmptyCompras, 2)?.text = "Consultando los registros del servidor."
+        val sucursalNombre = SessionManager.obtenerSucursalNombre(requireContext()).trim()
+        binding.tvHistorialTitle.text = if (esEmpleado && sucursalNombre.isNotBlank()) {
+            "Historial de Ventas • $sucursalNombre"
+        } else if (esEmpleado) {
+            "Historial de Ventas"
+        } else {
+            "Historial de Compras"
+        }
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            val actualSucursal = SessionManager.obtenerSucursalId(requireContext())
+            if (actualSucursal != ultimaSucursalCargada) {
+                actualizarTituloSucursal()
+                cargarTransacciones(silencioso = false)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (view != null && !isHidden) {
+            val actualSucursal = SessionManager.obtenerSucursalId(requireContext())
+            if (yaCargoDatos && actualSucursal != ultimaSucursalCargada) {
+                actualizarTituloSucursal()
+                cargarTransacciones(silencioso = false)
+            }
+        }
+    }
+
+    private fun cargarTransacciones(silencioso: Boolean = false) {
+        val esEmpleado = SessionManager.esEmpleado(requireContext())
+        ultimaSucursalCargada = SessionManager.obtenerSucursalId(requireContext())
+        if (!silencioso || !yaCargoDatos) {
+            binding.rvHistorialCompras.visibility = View.GONE
+            binding.llPaginacionHistorial.visibility = View.GONE
+            binding.llEmptyCompras.visibility = View.VISIBLE
+            textoEstado(binding.llEmptyCompras, 1)?.text =
+                if (esEmpleado) "Cargando ventas…" else "Cargando compras…"
+            textoEstado(binding.llEmptyCompras, 2)?.text = "Consultando los registros del servidor."
+        }
 
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val response = RetrofitClient.empleadoService.obtenerVentas(limite = 100)
                 if (!isAdded || view == null) return@launch
                 ventas = response.dataExitosa()?.registros.orEmpty()
+                yaCargoDatos = true
                 transacciones = ventas.map { v ->
                     val primerDetalle = v.detalleVenta?.firstOrNull()
                     val nombreConcepto = primerDetalle?.let {
@@ -154,8 +224,14 @@ class HistorialComprasFragment : BaseFragment<FragmentHistorialComprasBinding>()
         binding.llFilterChips.removeAllViews()
         chips.clear()
 
-        val tarjetaLabel = if (SessionManager.esEmpleado(requireContext())) "Terminal" else "Tarjeta"
-        listOf("Todas", "Efectivo", tarjetaLabel, "Transferencia", "Mercado Pago", "Aprobadas", "Pendientes")
+        val esEmpleado = SessionManager.esEmpleado(requireContext())
+        val opcionesChips = if (esEmpleado) {
+            listOf("Todas", "Hoy", "Aprobadas", "Pendientes", "Canceladas")
+        } else {
+            listOf("Todas", "Por recoger", "Hoy", "Aprobadas", "Pendientes", "Canceladas")
+        }
+
+        opcionesChips
             .forEachIndexed { indice, filtro ->
                 val chip = TextView(requireContext()).apply {
                     text = filtro
@@ -199,18 +275,270 @@ class HistorialComprasFragment : BaseFragment<FragmentHistorialComprasBinding>()
         }
     }
 
+    private fun actualizarIndicadorFiltro() {
+        val activos = !filtroFechaIso.isNullOrBlank() ||
+            !filtroEstadoAvanzado.isNullOrBlank() ||
+            !filtroMetodoAvanzado.isNullOrBlank() ||
+            !filtroEntregaAvanzado.isNullOrBlank()
+        val ivFiltro = (binding.flFilter.getChildAt(0) as? ImageView)
+        ivFiltro?.setColorFilter(
+            ContextCompat.getColor(
+                requireContext(),
+                if (activos) R.color.apex_orange else R.color.apex_text_primary
+            )
+        )
+    }
+
+    private fun abrirModalFiltrosAvanzados() {
+        val ctx = requireContext()
+        val dialog = BottomSheetDialog(ctx)
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(24))
+            setBackgroundColor(ContextCompat.getColor(ctx, R.color.white))
+        }
+
+        val tvTitulo = TextView(ctx).apply {
+            text = "Filtrar historial"
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(ctx, R.color.apex_text_primary))
+        }
+        root.addView(tvTitulo)
+
+        var fechaTemp = filtroFechaIso
+        val tvFechaLabel = TextView(ctx).apply {
+            text = "Fecha específica"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(ctx, R.color.apex_text_secondary))
+            setPadding(0, dp(16), 0, dp(6))
+        }
+        root.addView(tvFechaLabel)
+
+        val rowFecha = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val btnFecha = MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            text = fechaTemp ?: "Elegir día específico"
+            isAllCaps = false
+            setOnClickListener {
+                val cal = Calendar.getInstance()
+                fechaTemp?.split("-")?.takeIf { it.size == 3 }?.let { partes ->
+                    val y = partes[0].toIntOrNull()
+                    val m = partes[1].toIntOrNull()
+                    val d = partes[2].toIntOrNull()
+                    if (y != null && m != null && d != null) {
+                        cal.set(y, m - 1, d)
+                    }
+                }
+                DatePickerDialog(
+                    ctx,
+                    { _, year, month, dayOfMonth ->
+                        fechaTemp = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
+                        text = fechaTemp
+                    },
+                    cal.get(Calendar.YEAR),
+                    cal.get(Calendar.MONTH),
+                    cal.get(Calendar.DAY_OF_MONTH)
+                ).show()
+            }
+        }
+        val btnLimpiarFecha = MaterialButton(ctx, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Quitar"
+            isAllCaps = false
+            setOnClickListener {
+                fechaTemp = null
+                btnFecha.text = "Elegir día específico"
+            }
+        }
+        rowFecha.addView(btnFecha)
+        rowFecha.addView(btnLimpiarFecha)
+        root.addView(rowFecha)
+
+        val tvEstadoLabel = TextView(ctx).apply {
+            text = "Estado"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(ctx, R.color.apex_text_secondary))
+            setPadding(0, dp(14), 0, dp(6))
+        }
+        root.addView(tvEstadoLabel)
+
+        val cgEstado = ChipGroup(ctx).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+        }
+        val opcionesEstado = listOf(null to "Todos", "APROBADO" to "Aprobadas", "PENDIENTE" to "Pendientes", "CANCELADO" to "Canceladas")
+        opcionesEstado.forEach { (valor, label) ->
+            val chip = Chip(ctx).apply {
+                text = label
+                isCheckable = true
+                tag = valor
+                isChecked = filtroEstadoAvanzado == valor
+            }
+            cgEstado.addView(chip)
+        }
+        root.addView(cgEstado)
+
+        val tvMetodoLabel = TextView(ctx).apply {
+            text = "Método de pago"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(ctx, R.color.apex_text_secondary))
+            setPadding(0, dp(14), 0, dp(6))
+        }
+        root.addView(tvMetodoLabel)
+
+        val cgMetodo = ChipGroup(ctx).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+        }
+        val opcionesMetodo = listOf(
+            null to "Todos",
+            "EFECTIVO" to "Efectivo",
+            "TARJETA" to "Tarjeta",
+            "TRANSFERENCIA" to "Transferencia",
+            "MERCADO_PAGO" to "Mercado Pago"
+        )
+        opcionesMetodo.forEach { (valor, label) ->
+            val chip = Chip(ctx).apply {
+                text = label
+                isCheckable = true
+                tag = valor
+                isChecked = filtroMetodoAvanzado == valor
+            }
+            cgMetodo.addView(chip)
+        }
+        root.addView(cgMetodo)
+
+        val esEmpleado = SessionManager.esEmpleado(ctx)
+        var cgEntrega: ChipGroup? = null
+        if (!esEmpleado) {
+            val tvEntregaLabel = TextView(ctx).apply {
+                text = "Entrega en mostrador"
+                textSize = 13f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(ctx, R.color.apex_text_secondary))
+                setPadding(0, dp(14), 0, dp(6))
+            }
+            root.addView(tvEntregaLabel)
+
+            cgEntrega = ChipGroup(ctx).apply {
+                isSingleSelection = true
+                isSelectionRequired = true
+            }
+            val opcionesEntrega = listOf(
+                null to "Todas",
+                "PENDIENTE_ENTREGA" to "Por recoger (QR)",
+                "ENTREGADO" to "Entregadas"
+            )
+            opcionesEntrega.forEach { (valor, label) ->
+                val chip = Chip(ctx).apply {
+                    text = label
+                    isCheckable = true
+                    tag = valor
+                    isChecked = filtroEntregaAvanzado == valor
+                }
+                cgEntrega.addView(chip)
+            }
+            root.addView(cgEntrega)
+        }
+
+        val rowBotones = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(20), 0, 0)
+        }
+        val btnLimpiar = MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            text = "Limpiar todo"
+            isAllCaps = false
+            setOnClickListener {
+                filtroFechaIso = null
+                filtroEstadoAvanzado = null
+                filtroMetodoAvanzado = null
+                filtroEntregaAvanzado = null
+                paginaActual = 1
+                actualizarIndicadorFiltro()
+                aplicarFiltros()
+                dialog.dismiss()
+            }
+        }
+        val btnAplicar = MaterialButton(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8)
+            }
+            text = "Aplicar"
+            isAllCaps = false
+            setOnClickListener {
+                val idEst = cgEstado.checkedChipId
+                val idMet = cgMetodo.checkedChipId
+                val idEnt = cgEntrega?.checkedChipId ?: View.NO_ID
+                filtroFechaIso = fechaTemp
+                filtroEstadoAvanzado = if (idEst != View.NO_ID) cgEstado.findViewById<Chip>(idEst)?.tag as? String else null
+                filtroMetodoAvanzado = if (idMet != View.NO_ID) cgMetodo.findViewById<Chip>(idMet)?.tag as? String else null
+                filtroEntregaAvanzado = if (cgEntrega != null && idEnt != View.NO_ID) {
+                    cgEntrega.findViewById<Chip>(idEnt)?.tag as? String
+                } else {
+                    null
+                }
+                paginaActual = 1
+                actualizarIndicadorFiltro()
+                aplicarFiltros()
+                dialog.dismiss()
+            }
+        }
+        rowBotones.addView(btnLimpiar)
+        rowBotones.addView(btnAplicar)
+        root.addView(rowBotones)
+
+        dialog.setContentView(root)
+        dialog.show()
+    }
+
+    private fun esPendienteEntregaQr(venta: VentaDto?): Boolean {
+        if (venta == null) return false
+        val estadoVenta = venta.estado?.trim()?.lowercase().orEmpty()
+        val pagada = estadoVenta in setOf("completada", "completado", "pagado")
+        val esReservaPendiente = estadoVenta == "pendiente_pago" &&
+            (venta.esReservaMostrador || venta.requiereCobro || !venta.codigoQrEntrega.isNullOrBlank())
+        val pendienteEntrega = venta.estadoEntrega.equals("PENDIENTE_ENTREGA", ignoreCase = true)
+        val tieneQrOFolio = !venta.codigoQrEntrega.isNullOrBlank() || (venta.folioVenta?.id ?: venta.id) > 0
+        return (pagada || esReservaPendiente) && pendienteEntrega && tieneQrOFolio
+    }
+
     private fun aplicarFiltros() {
+        val hoyIso = LocalDate.now().toString()
         val ventasPorId = ventas.associateBy { it.id }
         val filtradas = transacciones.filter { transaccion ->
             val ventaAsociada = ventasPorId[transaccion.id]
-            val coincideFiltro = when (filtroSeleccionado) {
-                "Efectivo" -> transaccion.proveedor.equals("EFECTIVO", ignoreCase = true)
-                "Terminal", "Tarjeta" -> transaccion.proveedor.equals("TERMINAL_MANUAL", ignoreCase = true) ||
-                    transaccion.proveedor.equals("TARJETA", ignoreCase = true)
-                "Transferencia" -> transaccion.proveedor.equals("TRANSFERENCIA", ignoreCase = true)
-                "Mercado Pago" -> transaccion.proveedor.equals("MERCADO_PAGO", ignoreCase = true)
+            val fechaItem = transaccion.createdAt?.trim()?.take(10)
+            val coincideFiltroRapido = when (filtroSeleccionado) {
+                "Por recoger" -> esPendienteEntregaQr(ventaAsociada)
+                "Hoy" -> fechaItem == hoyIso
                 "Aprobadas" -> transaccion.estado.equals("APROBADO", ignoreCase = true)
                 "Pendientes" -> transaccion.estado.equals("PENDIENTE", ignoreCase = true)
+                "Canceladas" -> transaccion.estado.equals("CANCELADO", ignoreCase = true)
+                else -> true
+            }
+
+            val coincideFecha = filtroFechaIso.isNullOrBlank() || fechaItem == filtroFechaIso
+            val coincideEstadoAvanzado = filtroEstadoAvanzado.isNullOrBlank() ||
+                transaccion.estado.equals(filtroEstadoAvanzado, ignoreCase = true)
+            val coincideMetodoAvanzado = when (filtroMetodoAvanzado) {
+                "TARJETA" -> transaccion.proveedor.equals("TERMINAL_MANUAL", ignoreCase = true) ||
+                    transaccion.proveedor.equals("TARJETA", ignoreCase = true)
+                null, "" -> true
+                else -> transaccion.proveedor.equals(filtroMetodoAvanzado, ignoreCase = true)
+            }
+            val coincideEntregaAvanzado = when (filtroEntregaAvanzado) {
+                "PENDIENTE_ENTREGA" -> esPendienteEntregaQr(ventaAsociada)
+                "ENTREGADO" -> ventaAsociada?.estadoEntrega.equals("ENTREGADO", ignoreCase = true)
+                null, "" -> true
                 else -> true
             }
 
@@ -221,7 +549,12 @@ class HistorialComprasFragment : BaseFragment<FragmentHistorialComprasBinding>()
                 transaccion.proveedor?.contains(textoBusqueda, ignoreCase = true) == true ||
                 ventaAsociada?.cliente?.nombreCompleto?.contains(textoBusqueda, ignoreCase = true) == true
 
-            coincideFiltro && coincideBusqueda
+            coincideFiltroRapido &&
+                coincideFecha &&
+                coincideEstadoAvanzado &&
+                coincideMetodoAvanzado &&
+                coincideEntregaAvanzado &&
+                coincideBusqueda
         }
 
         val totalPaginas = ((filtradas.size + TAMANO_PAGINA - 1) / TAMANO_PAGINA).coerceAtLeast(1)
@@ -292,29 +625,21 @@ class HistorialComprasFragment : BaseFragment<FragmentHistorialComprasBinding>()
                 else -> transaccion.proveedor ?: "Efectivo"
             }
 
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
+        navigateToSubscreen(
+            TicketCompraFragment.newInstance(
+                transaccion = transaccion,
+                itemsJson = itemsJson,
+                metodoPago = metodoTexto,
+                subtotal = ventaAsociada?.subtotal?.takeIf { it > 0.0 },
+                iva = ventaAsociada?.let { v ->
+                    if (v.subtotal > 0.0) (v.total - v.subtotal).coerceAtLeast(0.0) else null
+                },
+                clienteNombre = ventaAsociada?.cliente?.nombreCompleto?.takeIf { it.isNotBlank() },
+                empleadoNombre = ventaAsociada?.empleado?.nombreCompleto?.takeIf { it.isNotBlank() },
+                codigoQrEntrega = ventaAsociada?.codigoQrEntrega,
+                estadoEntrega = ventaAsociada?.estadoEntrega
             )
-            .replace(
-                R.id.fragment_container,
-                TicketCompraFragment.newInstance(
-                    transaccion = transaccion,
-                    itemsJson = itemsJson,
-                    metodoPago = metodoTexto,
-                    subtotal = ventaAsociada?.subtotal?.takeIf { it > 0.0 },
-                    iva = ventaAsociada?.let { v ->
-                        if (v.subtotal > 0.0) (v.total - v.subtotal).coerceAtLeast(0.0) else null
-                    },
-                    clienteNombre = ventaAsociada?.cliente?.nombreCompleto?.takeIf { it.isNotBlank() },
-                    empleadoNombre = ventaAsociada?.empleado?.nombreCompleto?.takeIf { it.isNotBlank() }
-                )
-            )
-            .addToBackStack(null)
-            .commit()
+        )
     }
 
     private fun etiquetaProveedor(proveedor: String?): String = when (proveedor?.uppercase()) {
@@ -447,21 +772,29 @@ class HistorialComprasFragment : BaseFragment<FragmentHistorialComprasBinding>()
                 append(etiquetaProveedor(transaccion.proveedor))
             }
             holder.tvMonto.text = transaccion.monto.formatearMonedaSinSufijo()
-            holder.tvEstado.text = when (transaccion.estado?.uppercase()) {
-                "APROBADO" -> "Aprobado"
-                "PENDIENTE" -> "Pendiente"
-                "CANCELADO" -> "Cancelado"
+            val porRecogerQr = esPendienteEntregaQr(venta)
+            val requiereCobroReserva = porRecogerQr &&
+                (venta?.requiereCobro == true || venta?.estado.equals("pendiente_pago", ignoreCase = true))
+            val yaEntregada = venta?.estadoEntrega.equals("ENTREGADO", ignoreCase = true)
+            holder.tvEstado.text = when {
+                requiereCobroReserva -> "Pagar al recoger • QR"
+                porRecogerQr -> "Por recoger • QR"
+                yaEntregada && transaccion.estado.equals("APROBADO", ignoreCase = true) -> "Entregado"
+                transaccion.estado.equals("APROBADO", ignoreCase = true) -> "Aprobado"
+                transaccion.estado.equals("PENDIENTE", ignoreCase = true) -> "Pendiente"
+                transaccion.estado.equals("CANCELADO", ignoreCase = true) -> "Cancelado"
                 else -> transaccion.estado ?: "—"
             }
             holder.tvEstado.setTextColor(
-                ContextCompat.getColor(
-                    requireContext(),
-                    when (transaccion.estado?.uppercase()) {
-                        "APROBADO" -> R.color.apex_text_secondary
-                        "PENDIENTE" -> R.color.apex_orange
-                        else -> R.color.apex_nav_inactive
-                    }
-                )
+                when {
+                    requiereCobroReserva -> Color.parseColor("#1D4ED8")
+                    porRecogerQr -> ContextCompat.getColor(requireContext(), R.color.apex_orange)
+                    yaEntregada && transaccion.estado.equals("APROBADO", ignoreCase = true) -> Color.parseColor("#16A34A")
+                    transaccion.estado.equals("APROBADO", ignoreCase = true) -> ContextCompat.getColor(requireContext(), R.color.apex_text_secondary)
+                    transaccion.estado.equals("PENDIENTE", ignoreCase = true) -> ContextCompat.getColor(requireContext(), R.color.apex_orange)
+                    transaccion.estado.equals("CANCELADO", ignoreCase = true) -> Color.parseColor("#DC2626")
+                    else -> ContextCompat.getColor(requireContext(), R.color.apex_nav_inactive)
+                }
             )
             holder.card.setOnClickListener { abrirTicket(transaccion) }
         }

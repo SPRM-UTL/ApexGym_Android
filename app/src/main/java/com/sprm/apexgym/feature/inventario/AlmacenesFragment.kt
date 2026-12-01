@@ -36,6 +36,8 @@ import com.sprm.apexgym.core.network.mensajeDeError
 import com.sprm.apexgym.core.network.mensajeUsuario
 import com.sprm.apexgym.core.session.SessionManager
 import com.sprm.apexgym.core.ui.InputFilters
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentAlmacenesBinding
 import com.sprm.apexgym.databinding.ItemInventarioAlmacenBinding
 import kotlinx.coroutines.launch
@@ -62,7 +64,7 @@ class AlmacenesFragment : BaseFragment<FragmentAlmacenesBinding>() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        binding.flBack.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flBack.setOnClickListener { popSeguro() }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
         binding.swipeRefresh.setOnRefreshListener { cargarAlmacenes() }
 
@@ -76,16 +78,7 @@ class AlmacenesFragment : BaseFragment<FragmentAlmacenesBinding>() {
             mostrarSheetTransferir(productoInicial = item)
         }
         binding.tvIrPedidosCompraAlmacen.setOnClickListener {
-            parentFragmentManager.beginTransaction()
-                .setCustomAnimations(
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-                .replace(R.id.fragment_container, PedidosCompraFragment())
-                .addToBackStack(null)
-                .commit()
+            navigateToSubscreen(PedidosCompraFragment(), hideCurrent = true)
         }
 
         binding.rvInventarioAlmacen.apply {

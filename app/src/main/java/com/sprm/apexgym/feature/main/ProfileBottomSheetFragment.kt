@@ -18,6 +18,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.sprm.apexgym.R
 import com.sprm.apexgym.core.network.client.RetrofitClient
 import com.sprm.apexgym.core.session.SessionManager
+import com.sprm.apexgym.core.ui.navigateToSubscreen
 import com.sprm.apexgym.feature.auth.LoginFragment
 import com.sprm.apexgym.feature.notificaciones.NotificacionesListFragment
 import com.sprm.apexgym.feature.tienda.HistorialComprasFragment
@@ -120,19 +121,14 @@ class ProfileBottomSheetFragment : BottomSheetDialogFragment() {
             if (cerrandoSesion || !isAdded) return
 
             val hostFm = requireActivity().supportFragmentManager
+            val actualVisible = hostFm.findFragmentById(R.id.fragment_container)
 
             dismissAllowingStateLoss()
 
-            hostFm.beginTransaction()
-                .setCustomAnimations(
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-                .replace(R.id.fragment_container, fragmento)
-                .addToBackStack(null)
-                .commit()
+            hostFm.navigateToSubscreen(
+                target = fragmento,
+                currentToHide = if (actualVisible is HomeFragment || actualVisible is EmpleadoDashboardFragment) actualVisible else null
+            )
         }
 
         btnOpcionMiPerfil?.setOnClickListener {

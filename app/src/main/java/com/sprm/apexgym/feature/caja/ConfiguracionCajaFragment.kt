@@ -38,7 +38,11 @@ class ConfiguracionCajaFragment : BaseFragment<FragmentConfiguracionCajaBinding>
         super.onViewCreated(view, savedInstanceState)
 
         binding.rvCajas.layoutManager = LinearLayoutManager(requireContext())
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener {
+            if (!parentFragmentManager.isStateSaved && parentFragmentManager.backStackEntryCount > 0) {
+                parentFragmentManager.popBackStack()
+            }
+        }
         binding.btnAgregarCaja.setOnClickListener { mostrarDialogoCaja(cajaExistente = null) }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
         binding.swipeRefresh.setOnRefreshListener { cargarCajas() }

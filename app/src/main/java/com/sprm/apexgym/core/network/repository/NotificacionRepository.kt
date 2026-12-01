@@ -26,9 +26,11 @@ class NotificacionRepository(
 
     suspend fun listar(
         estado: String? = null,
-        tipo: String? = null
+        tipo: String? = null,
+        pagina: Int? = null,
+        limite: Int? = null
     ): ResultadoNotificaciones<List<NotificacionDto>> =
-        ejecutar { api.listarNotificaciones(estado = estado, tipo = tipo) }
+        ejecutar { api.listarNotificaciones(estado = estado, tipo = tipo, pagina = pagina, limite = limite) }
 
     suspend fun contarNoLeidas(): ResultadoNotificaciones<Int> =
         ejecutar { api.contarNoLeidas() }.map { it.count }

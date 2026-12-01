@@ -25,12 +25,16 @@ import com.sprm.apexgym.core.network.fechaHoyIso
 import com.sprm.apexgym.core.network.formatearFecha
 import com.sprm.apexgym.core.network.formatearMonedaSinSufijo
 import com.sprm.apexgym.core.network.inicioDeMesIso
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentVisitasListBinding
 import kotlinx.coroutines.launch
 
 class VisitasListFragment : BaseFragment<FragmentVisitasListBinding>() {
 
     private var visitas: List<VisitaDto> = emptyList()
+    private var yaCargoDatos = false
+    private var primerResume = true
     private var filtroSeleccionado = "Todos"
     private var textoBusqueda = ""
     private val chips = mutableListOf<TextView>()
@@ -40,10 +44,11 @@ class VisitasListFragment : BaseFragment<FragmentVisitasListBinding>() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        primerResume = true
         binding.rvVisitas.layoutManager = LinearLayoutManager(requireContext())
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener { popSeguro() }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
-        binding.swipeRefresh.setOnRefreshListener { cargarVisitas() }
+        binding.swipeRefresh.setOnRefreshListener { cargarVisitas(silencioso = yaCargoDatos) }
         binding.flAddVisita.setOnClickListener {
             navegar(CrearEditarVisitaFragment.newInstance())
         }
@@ -60,17 +65,31 @@ class VisitasListFragment : BaseFragment<FragmentVisitasListBinding>() {
         construirChips()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (view != null) {
-            cargarVisitas()
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            cargarVisitas(silencioso = yaCargoDatos)
         }
     }
 
-    private fun cargarVisitas() {
-        binding.rvVisitas.visibility = View.GONE
-        binding.llEmptyVisitas.visibility = View.VISIBLE
-        binding.llEmptyVisitas.getChildAt(1)?.let { (it as? TextView)?.text = "Cargando visitas…" }
+    override fun onResume() {
+        super.onResume()
+        if (primerResume) {
+            primerResume = false
+            if (view != null && !yaCargoDatos) {
+                cargarVisitas(silencioso = false)
+            }
+        } else if (view != null && !isHidden) {
+            cargarVisitas(silencioso = yaCargoDatos)
+        }
+    }
+
+    private fun cargarVisitas(silencioso: Boolean = false) {
+        if (!silencioso || !yaCargoDatos) {
+            binding.rvVisitas.visibility = View.GONE
+            binding.llEmptyVisitas.visibility = View.VISIBLE
+            binding.llEmptyVisitas.getChildAt(1)?.let { (it as? TextView)?.text = "Cargando visitas…" }
+        }
 
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -80,6 +99,7 @@ class VisitasListFragment : BaseFragment<FragmentVisitasListBinding>() {
                 )
                 if (!isAdded || view == null) return@launch
                 visitas = response.dataExitosa().orEmpty()
+                yaCargoDatos = true
                 actualizarConteosChips()
                 aplicarFiltros()
             } catch (_: Exception) {
@@ -201,8 +221,13 @@ class VisitasListFragment : BaseFragment<FragmentVisitasListBinding>() {
 
             override fun onBindViewHolder(holder: VisitaViewHolder, position: Int) {
                 val visita = filtradas[position]
+                val etiquetaMetodo = when (visita.metodoPago?.trim()?.uppercase()) {
+                    "TARJETA" -> "Tarjeta"
+                    "TRANSFERENCIA" -> "Transferencia"
+                    else -> "Efectivo"
+                }
                 holder.tvNombre.text = visita.nombreVisitante ?: "Visitante #${visita.id}"
-                holder.tvTipo.text = visita.tipoVisita?.nombre ?: "Tipo #${visita.tipoVisitaId}"
+                holder.tvTipo.text = "${visita.tipoVisita?.nombre ?: "Tipo #${visita.tipoVisitaId}"} • $etiquetaMetodo"
                 holder.tvDetalle.text = buildString {
                     append(formatearFecha(visita.fechaHora, "dd/MM/yyyy HH:mm"))
                     visita.observaciones
@@ -319,16 +344,7 @@ class VisitasListFragment : BaseFragment<FragmentVisitasListBinding>() {
     }
 
     private fun navegar(fragment: androidx.fragment.app.Fragment) {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, fragment)
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(fragment, hideCurrent = true)
     }
 
     private fun dpToPx(dp: Int): Int {
