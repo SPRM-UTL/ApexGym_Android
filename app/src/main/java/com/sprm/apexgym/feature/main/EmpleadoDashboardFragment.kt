@@ -20,6 +20,7 @@ import com.sprm.apexgym.core.network.repository.ResultadoNotificaciones
 import com.sprm.apexgym.core.notifications.ApexGymMessagingService
 import com.sprm.apexgym.core.notifications.FcmTokenManager
 import com.sprm.apexgym.core.session.SessionManager
+import com.sprm.apexgym.core.ui.navigateToSubscreen
 import com.sprm.apexgym.databinding.FragmentEmpleadoDashboardBinding
 import com.sprm.apexgym.feature.auth.LoginFragment
 import com.sprm.apexgym.feature.caja.ResumenAperturaFragment
@@ -28,6 +29,7 @@ import com.sprm.apexgym.feature.inventario.AlmacenesFragment
 import com.sprm.apexgym.feature.inventario.PedidosCompraFragment
 import com.sprm.apexgym.feature.notificaciones.NotificacionesListFragment
 import com.sprm.apexgym.feature.recepcion.RecepcionDashboardFragment
+import com.sprm.apexgym.feature.tienda.EntregaQrScannerFragment
 import com.sprm.apexgym.feature.tienda.TiendaFragment
 import com.sprm.apexgym.feature.visitas.VisitasListFragment
 import kotlinx.coroutines.launch
@@ -117,6 +119,7 @@ class EmpleadoDashboardFragment : BaseFragment<FragmentEmpleadoDashboardBinding>
         binding.cvTienda.setOnClickListener { navegar(TiendaFragment()) }
         binding.cvPedidosCompra.setOnClickListener { navegar(PedidosCompraFragment()) }
         binding.cvAlmacenes.setOnClickListener { navegar(AlmacenesFragment()) }
+        binding.cvEntregasQr.setOnClickListener { navegar(EntregaQrScannerFragment()) }
         binding.cvNotificaciones.setOnClickListener { navegar(NotificacionesListFragment()) }
 
         binding.btnLogout.setOnClickListener {
@@ -168,7 +171,15 @@ class EmpleadoDashboardFragment : BaseFragment<FragmentEmpleadoDashboardBinding>
         FcmTokenManager.registrarAsync(requireContext())
         if (primerResume) {
             primerResume = false
-        } else if (view != null) {
+        } else if (view != null && !isHidden) {
+            cargarContadorNotificaciones()
+        }
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && isAdded && view != null) {
+            actualizarBannerSucursal(requireView())
             cargarContadorNotificaciones()
         }
     }
@@ -237,15 +248,6 @@ class EmpleadoDashboardFragment : BaseFragment<FragmentEmpleadoDashboardBinding>
     }
 
     private fun navegar(fragmento: Fragment) {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, fragmento)
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(target = fragmento, hideCurrent = true)
     }
 }

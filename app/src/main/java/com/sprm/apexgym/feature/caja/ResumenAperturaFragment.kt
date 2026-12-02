@@ -25,6 +25,8 @@ import com.sprm.apexgym.core.network.formatearFecha
 import com.sprm.apexgym.core.network.formatearMoneda
 import com.sprm.apexgym.core.network.formatearMonedaSinSufijo
 import com.sprm.apexgym.core.network.mensajeDeError
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentResumenAperturaBinding
 import kotlinx.coroutines.launch
 
@@ -45,9 +47,9 @@ class ResumenAperturaFragment : BaseFragment<FragmentResumenAperturaBinding>() {
         binding.rvResumenUltimosMovimientos.layoutManager = LinearLayoutManager(requireContext())
         binding.rvResumenAlertas.layoutManager = LinearLayoutManager(requireContext())
 
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener { popSeguro() }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
-        binding.swipeRefresh.setOnRefreshListener { cargarResumen() }
+        binding.swipeRefresh.setOnRefreshListener { cargarResumen(silencioso = aperturaActiva != null) }
 
         binding.tvVerTodosMovimientos.setOnClickListener {
             val apertura = aperturaActiva
@@ -75,14 +77,17 @@ class ResumenAperturaFragment : BaseFragment<FragmentResumenAperturaBinding>() {
         cargarResumen()
     }
 
-    private fun cargarResumen() {
-        binding.tvResumenCajaNombre.text = "Cargando caja…"
-        binding.tvResumenAperturaInfo.text = ""
-        binding.tvResumenSaldoActual.text = "…"
-        binding.tvResumenVentasHoy.text = "…"
-        binding.tvResumenTransacciones.text = "…"
-        binding.tvResumenEfectivoEsperado.text = "…"
-        binding.tvAlertCount.visibility = View.GONE
+    private fun cargarResumen(silencioso: Boolean = false) {
+        if (!silencioso && aperturaActiva == null) {
+            binding.tvResumenCajaNombre.text = "Cargando caja…"
+            binding.tvResumenAperturaInfo.text = ""
+            binding.tvResumenSaldoActual.text = "…"
+            binding.tvResumenVentasHoy.text = "…"
+            binding.tvResumenTransacciones.text = "…"
+            binding.tvResumenEfectivoEsperado.text = "…"
+            binding.tvAlertCount.visibility = View.GONE
+            binding.llResumenAlertasContainer.visibility = View.GONE
+        }
 
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -236,13 +241,21 @@ class ResumenAperturaFragment : BaseFragment<FragmentResumenAperturaBinding>() {
         val ventas = resumen.totales
         binding.tvResumenSaldoActual.text = resumen.saldoDisponible.formatearMonedaSinSufijo()
         binding.tvResumenVentasHoy.text = (ventas?.totalVentas ?: 0.0).formatearMonedaSinSufijo()
-        binding.tvResumenTransacciones.text = (ventas?.transaccionesVentas ?: 0).toString()
-        binding.tvResumenEfectivoEsperado.text = resumen.montoInicial.formatearMonedaSinSufijo()
+        val txCount = ventas?.transaccionesVentas ?: 0
+        binding.tvResumenTransacciones.text = if (txCount == 1) "1 venta" else "$txCount ventas"
+        binding.tvResumenEfectivoEsperado.text = resumen.totalVentasDigital.formatearMonedaSinSufijo()
+        binding.tvResumenVisitasResumen.text = if (resumen.cantidadVisitas > 0) {
+            "Visitas (${resumen.cantidadVisitas}): ${resumen.totalVisitas.formatearMonedaSinSufijo()}"
+        } else {
+            "Tarj. ${resumen.totalVentasTarjeta.formatearMonedaSinSufijo()} · MP ${resumen.totalVentasMercadoPago.formatearMonedaSinSufijo()}"
+        }
 
         if (resumen.movimientosPendientes > 0) {
+            binding.llResumenAlertasContainer.visibility = View.VISIBLE
             binding.tvAlertCount.visibility = View.VISIBLE
             binding.tvAlertCount.text = resumen.movimientosPendientes.toString()
         } else {
+            binding.llResumenAlertasContainer.visibility = View.GONE
             binding.tvAlertCount.visibility = View.GONE
         }
 
@@ -403,24 +416,22 @@ class ResumenAperturaFragment : BaseFragment<FragmentResumenAperturaBinding>() {
     ).toInt()
 
     private fun navegar(fragment: androidx.fragment.app.Fragment) {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, fragment)
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(fragment, hideCurrent = true)
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            cargarResumen(silencioso = true)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         if (primerResume) {
             primerResume = false
-        } else if (view != null) {
-            cargarResumen()
+        } else if (view != null && !isHidden) {
+            cargarResumen(silencioso = true)
         }
     }
 }

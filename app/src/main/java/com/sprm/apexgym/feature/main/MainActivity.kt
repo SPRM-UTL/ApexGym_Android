@@ -22,6 +22,7 @@ import com.sprm.apexgym.core.notifications.FcmTokenManager
 import com.sprm.apexgym.core.notifications.NotificacionPermiso
 import com.sprm.apexgym.core.notifications.NotificacionesCanal
 import com.sprm.apexgym.core.session.SessionManager
+import com.sprm.apexgym.core.ui.navigateToSubscreen
 import com.sprm.apexgym.feature.auth.LoginFragment
 import com.sprm.apexgym.feature.notificaciones.NotificacionesListFragment
 
@@ -148,16 +149,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        supportFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, NotificacionesListFragment())
-            .addToBackStack(null)
-            .commit()
+        supportFragmentManager.navigateToSubscreen(
+            target = NotificacionesListFragment(),
+            currentToHide = supportFragmentManager.findFragmentById(R.id.fragment_container)
+        )
     }
 
     companion object {

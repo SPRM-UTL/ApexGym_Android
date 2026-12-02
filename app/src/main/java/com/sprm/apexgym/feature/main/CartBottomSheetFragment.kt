@@ -81,11 +81,12 @@ class CartBottomSheetFragment : BottomSheetDialogFragment() {
 
             dismiss()
             requireActivity().supportFragmentManager.beginTransaction()
+                .setReorderingAllowed(true)
                 .setCustomAnimations(
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
+                    R.anim.nav_enter,
+                    R.anim.nav_exit,
+                    R.anim.nav_pop_enter,
+                    R.anim.nav_pop_exit
                 )
                 .replace(R.id.fragment_container, CheckoutFragment())
                 .addToBackStack(null)

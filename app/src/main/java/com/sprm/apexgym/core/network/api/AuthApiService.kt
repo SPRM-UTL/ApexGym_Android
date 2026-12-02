@@ -24,6 +24,7 @@ data class MiQrResponseDto(
     val qrPayload: String? = null,
     val expiraEn: String? = null,
     val vigente: Boolean = false,
+    val estadoAcceso: String? = null,
     val diasRestantes: Int = 0,
     val mensaje: String? = null,
     val cliente: ClienteAsistenciaDto? = null,

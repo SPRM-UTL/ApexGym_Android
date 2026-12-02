@@ -67,7 +67,7 @@ class CheckoutFragment : Fragment() {
         MERCADO_PAGO("Mercado Pago / Pago en línea"),
         TARJETA_DEBITO("Tarjeta bancaria (Débito o Crédito)"),
         TRANSFERENCIA("Transferencia bancaria"),
-        EFECTIVO("Pago en recepción / Efectivo")
+        EFECTIVO("Pagar al recoger en recepción")
     }
 
     private var metodoSeleccionado: PaymentMethodType = PaymentMethodType.MERCADO_PAGO
@@ -126,9 +126,17 @@ class CheckoutFragment : Fragment() {
 
         renderizarMetodosPago(rvPaymentMethods, rootContainer, totales.total)
         renderizarResumenPedido(rvOrderSummary, tvTotalPagar, items, totales.total)
+        actualizarTextoBotonContinuar(btnContinuar)
 
         btnContinuar?.setOnClickListener {
             validarYRegistrarPago()
+        }
+    }
+
+    private fun actualizarTextoBotonContinuar(btnContinuar: MaterialButton?) {
+        btnContinuar?.text = when (metodoSeleccionado) {
+            PaymentMethodType.EFECTIVO -> "Reservar y pagar al recoger"
+            else -> "Pagar y finalizar"
         }
     }
 
@@ -141,7 +149,8 @@ class CheckoutFragment : Fragment() {
         val context = requireContext()
         container.removeAllViews()
 
-        PaymentMethodType.entries.forEach { metodo ->
+        val metodosVisibles = listOf(PaymentMethodType.MERCADO_PAGO, PaymentMethodType.EFECTIVO)
+        metodosVisibles.forEach { metodo ->
             val seleccionado = metodo == metodoSeleccionado
 
             val card = MaterialCardView(context).apply {
@@ -181,6 +190,7 @@ class CheckoutFragment : Fragment() {
                             )
                         }
                         renderizarMetodosPago(container, rootContainer, totalPagar)
+                        actualizarTextoBotonContinuar(view?.findViewById(R.id.btnContinuar))
                         val rvOrderSummary = view?.findViewById<LinearLayout>(R.id.rvOrderSummary)
                         val tvTotalPagar = view?.findViewById<TextView>(R.id.tvTotalPagar)
                         renderizarResumenPedido(
@@ -704,15 +714,15 @@ class CheckoutFragment : Fragment() {
         }
 
         val tvInfo = TextView(context).apply {
-            text = "Al presionar 'Pagar y finalizar' se registrará tu orden oficial con su folio para liquidar y recoger en el mostrador."
+            text = "Tu pedido se reservará hoy mientras la sucursal esté abierta. Presenta tu código QR en recepción para pagar (efectivo, tarjeta o transferencia) y recoger tus artículos. Si no se paga antes del cierre, la reserva se cancelará automáticamente."
             setTextColor(ContextCompat.getColor(context, R.color.apex_text_secondary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, 0, 0, dpToPx(10))
         }
         infoBox.addView(tvInfo)
         infoBox.addView(crearFilaDatoCopiable("Punto de cobro", "Recepción Sucursal ApexGym", null))
-        infoBox.addView(crearFilaDatoCopiable("Vigencia del pedido", "24 horas para liquidar en caja", null))
-        infoBox.addView(crearFilaDatoCopiable("Total a pagar (incluye IVA 16%)", "${formatearPrecio(totalPagar)} MXN", null))
+        infoBox.addView(crearFilaDatoCopiable("Vigencia de la reserva", "Hoy, hasta el cierre de la sucursal", null))
+        infoBox.addView(crearFilaDatoCopiable("Total a pagar en mostrador (IVA 16%)", "${formatearPrecio(totalPagar)} MXN", null))
 
         form.addView(infoBox)
         return form
@@ -1053,9 +1063,19 @@ class CheckoutFragment : Fragment() {
                     }
                 }
 
-                // Efectivo, transferencia o tarjeta registrada
+                // Reserva en mostrador ("Pagar al recoger")
+                val esReservaPendiente = ventaCreada.requiereCobro ||
+                    ventaCreada.estado.equals("pendiente_pago", ignoreCase = true)
                 CartManager.vaciarCarrito(context)
-                Toast.makeText(context, "¡Pedido registrado exitosamente!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    if (esReservaPendiente) {
+                        "¡Reserva creada! Presenta tu QR hoy en recepción para pagar y recoger."
+                    } else {
+                        "¡Pedido registrado exitosamente!"
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
                 abrirTicketVenta(ventaCreada, items)
 
             } catch (e: Exception) {
@@ -1065,7 +1085,7 @@ class CheckoutFragment : Fragment() {
             } finally {
                 if (isAdded) {
                     btnContinuar?.isEnabled = true
-                    btnContinuar?.text = "Pagar y finalizar"
+                    actualizarTextoBotonContinuar(btnContinuar)
                 }
             }
         }
@@ -1096,11 +1116,12 @@ class CheckoutFragment : Fragment() {
 
         parentFragmentManager.popBackStack()
         parentFragmentManager.beginTransaction()
+            .setReorderingAllowed(true)
             .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
+                R.anim.nav_enter,
+                R.anim.nav_exit,
+                R.anim.nav_pop_enter,
+                R.anim.nav_pop_exit
             )
             .replace(
                 R.id.fragment_container,
@@ -1109,7 +1130,9 @@ class CheckoutFragment : Fragment() {
                     itemsJson = itemsJson,
                     metodoPago = metodoSeleccionado.titulo,
                     subtotal = subtotalReal,
-                    iva = ivaReal
+                    iva = ivaReal,
+                    codigoQrEntrega = venta.codigoQrEntrega,
+                    estadoEntrega = venta.estadoEntrega
                 )
             )
             .addToBackStack(null)

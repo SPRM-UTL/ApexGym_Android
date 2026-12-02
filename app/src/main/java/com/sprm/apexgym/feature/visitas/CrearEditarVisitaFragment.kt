@@ -24,6 +24,7 @@ class CrearEditarVisitaFragment : BaseFragment<FragmentCrearEditarVisitaBinding>
     private var visitaId: Int = 0
     private var tiposVisita: List<TipoVisitaDto> = emptyList()
     private var tipoSeleccionado: TipoVisitaDto? = null
+    private var metodoPagoSeleccionado: String = "EFECTIVO"
 
     override fun getLayoutRes(): Int = R.layout.fragment_crear_editar_visita
 
@@ -35,9 +36,28 @@ class CrearEditarVisitaFragment : BaseFragment<FragmentCrearEditarVisitaBinding>
         binding.tvTitle.text = if (visitaId > 0) "Editar Visita" else "Nueva Visita"
         binding.etNombreCompleto.filters = InputFilters.personName(100)
         binding.etNotasIniciales.filters = InputFilters.plainText(500, allowNewLines = true)
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
-        binding.btnCancelar.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener {
+            if (!parentFragmentManager.isStateSaved && parentFragmentManager.backStackEntryCount > 0) {
+                parentFragmentManager.popBackStack()
+            }
+        }
+        binding.btnCancelar.setOnClickListener {
+            if (!parentFragmentManager.isStateSaved && parentFragmentManager.backStackEntryCount > 0) {
+                parentFragmentManager.popBackStack()
+            }
+        }
         binding.btnGuardar.setOnClickListener { guardarVisita() }
+
+        binding.chipGroupMetodoPagoVisita.setOnCheckedStateChangeListener { _, checkedIds ->
+            val checkedId = checkedIds.firstOrNull()
+            metodoPagoSeleccionado = when (checkedId) {
+                R.id.chipVisitaTarjeta -> "TARJETA"
+                R.id.chipVisitaTransferencia -> "TRANSFERENCIA"
+                else -> "EFECTIVO"
+            }
+            actualizarInfoMetodoPago()
+        }
+        actualizarInfoMetodoPago()
 
         cargarTiposVisita()
     }
@@ -115,6 +135,22 @@ class CrearEditarVisitaFragment : BaseFragment<FragmentCrearEditarVisitaBinding>
             seleccionarTipo(tipo)
             binding.actvTipoVisita.setText(tipo.nombre.orEmpty(), false)
         }
+
+        val metodo = visita.metodoPago?.trim()?.uppercase()
+        val chipId = when (metodo) {
+            "TARJETA" -> R.id.chipVisitaTarjeta
+            "TRANSFERENCIA" -> R.id.chipVisitaTransferencia
+            else -> R.id.chipVisitaEfectivo
+        }
+        binding.chipGroupMetodoPagoVisita.check(chipId)
+    }
+
+    private fun actualizarInfoMetodoPago() {
+        binding.tvMetodoVisitaInfo.text = when (metodoPagoSeleccionado) {
+            "TARJETA" -> "Cobro con tarjeta: se refleja en el turno y corte sin sumar efectivo al cajón."
+            "TRANSFERENCIA" -> "Cobro por transferencia: se refleja en el turno y corte sin sumar efectivo al cajón."
+            else -> "Cobro en efectivo: se registra automáticamente en el cajón de la caja abierta."
+        }
     }
 
     private fun seleccionarTipo(tipo: TipoVisitaDto?) {
@@ -153,6 +189,7 @@ class CrearEditarVisitaFragment : BaseFragment<FragmentCrearEditarVisitaBinding>
                 val request = CrearVisitaRequest(
                     nombreVisitante = nombre,
                     tipoVisitaId = tipo.id,
+                    metodoPago = metodoPagoSeleccionado,
                     observaciones = binding.etNotasIniciales.text
                         ?.toString()
                         ?.trim()

@@ -33,6 +33,8 @@ import com.sprm.apexgym.core.network.client.RetrofitClient
 import com.sprm.apexgym.core.network.dataExitosa
 import com.sprm.apexgym.core.network.formatearFecha
 import com.sprm.apexgym.core.network.mensajeDeError
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentQrScannerBinding
 import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
@@ -84,18 +86,9 @@ class QrScannerFragment : Fragment() {
             .build()
         barcodeScanner = BarcodeScanning.getClient(opciones)
 
-        binding.flBack.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flBack.setOnClickListener { popSeguro() }
         binding.btnAccesoManual.setOnClickListener {
-            parentFragmentManager.beginTransaction()
-                .setCustomAnimations(
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-                .replace(R.id.fragment_container, AccesoManualFragment())
-                .addToBackStack(null)
-                .commit()
+            navigateToSubscreen(AccesoManualFragment(), hideCurrent = true)
         }
 
         val alternarLinterna = View.OnClickListener {
@@ -201,6 +194,16 @@ class QrScannerFragment : Fragment() {
     }
 
     private fun validarCodigoQr(rawQr: String) {
+        val codigo = rawQr.trim()
+        if (codigo.startsWith("APEXGYM-TICKET|", ignoreCase = true)) {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("QR de ticket de compra")
+                .setMessage("Este código corresponde a un cobro o entrega de compra. Para validarlo usa el escáner de Entregas QR.")
+                .setCancelable(false)
+                .setPositiveButton("Aceptar") { _, _ -> reanudarEscaneo() }
+                .show()
+            return
+        }
         binding.tvScannerInstruction.text = "Validando pase QR…"
 
         viewLifecycleOwner.lifecycleScope.launch {

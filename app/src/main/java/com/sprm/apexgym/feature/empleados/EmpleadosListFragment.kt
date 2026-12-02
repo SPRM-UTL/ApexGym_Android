@@ -22,6 +22,8 @@ import com.sprm.apexgym.core.network.api.EmpleadoDto
 import com.sprm.apexgym.core.network.client.RetrofitClient
 import com.sprm.apexgym.core.network.dataExitosa
 import com.sprm.apexgym.core.network.mensajeDeError
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentEmpleadosListBinding
 import kotlinx.coroutines.launch
 
@@ -38,7 +40,7 @@ class EmpleadosListFragment : BaseFragment<FragmentEmpleadosListBinding>() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener { popSeguro() }
         binding.flAddEmpleado.setOnClickListener { navegar(CrearEditarEmpleadoFragment()) }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
         binding.swipeRefresh.setOnRefreshListener { cargarEmpleados() }
@@ -305,16 +307,14 @@ class EmpleadosListFragment : BaseFragment<FragmentEmpleadosListBinding>() {
     }
 
     private fun navegar(fragmento: androidx.fragment.app.Fragment) {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, fragmento)
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(fragmento, hideCurrent = true)
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            cargarEmpleados()
+        }
     }
 
     private fun dpToPx(dp: Int): Int = TypedValue.applyDimension(

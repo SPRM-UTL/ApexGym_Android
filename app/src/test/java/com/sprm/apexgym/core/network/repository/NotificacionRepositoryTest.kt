@@ -169,7 +169,9 @@ class NotificacionRepositoryTest {
 
         override suspend fun listarNotificaciones(
             estado: String?,
-            tipo: String?
+            tipo: String?,
+            pagina: Int?,
+            limite: Int?
         ): Response<ApiResponse<List<NotificacionDto>>> {
             estadoRecibido = estado
             listarError?.let { throw it }

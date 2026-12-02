@@ -224,6 +224,21 @@ class MembresiaDetailBottomSheetFragment : BottomSheetDialogFragment() {
         val btnAccionPrincipal = rootView.findViewById<MaterialButton>(R.id.btnDetailMembresiaAccionPrincipal)
         val btnVerPlanes = rootView.findViewById<MaterialButton>(R.id.btnDetailMembresiaVerPlanes)
 
+        val llProgramadaCard = rootView.findViewById<View>(R.id.llDetailMembresiaProgramadaCard)
+        val tvProgramadaTexto = rootView.findViewById<TextView>(R.id.tvDetailMembresiaProgramadaTexto)
+        val programadas = data?.membresiasProgramadas.orEmpty()
+        if (programadas.isNotEmpty()) {
+            llProgramadaCard?.visibility = View.VISIBLE
+            tvProgramadaTexto?.text = programadas.joinToString("\n") { prog ->
+                val nombrePlan = prog.tipoMembresia?.nombre ?: "Nuevo plan"
+                val inicio = MembresiaVigenciaHelper.formatearFechaCorta(prog.fechaInicio)
+                val fin = MembresiaVigenciaHelper.formatearFechaCorta(prog.fechaFin)
+                "• $nombrePlan: inicia el $inicio y vence el $fin"
+            }
+        } else {
+            llProgramadaCard?.visibility = View.GONE
+        }
+
         val activa = data?.membresiaActiva
         if (activa != null) {
             val estadoNombre = (activa.estadoMembresia?.nombre ?: "Vigente").trim()
@@ -267,21 +282,13 @@ class MembresiaDetailBottomSheetFragment : BottomSheetDialogFragment() {
                 ?: "Acceso completo a las instalaciones y áreas de entrenamiento de ApexGym durante el periodo vigente."
 
             val descripcionEstado = activa.estadoMembresia?.descripcion?.takeIf { it.isNotBlank() }
-            val alertaPorVencer = diasRestantes != null &&
-                diasRestantes in 0L..MembresiaVigenciaHelper.DIAS_ALERTA_POR_VENCER
-
-            tvEstadoDetalle?.text = buildString {
-                append(estadoNombre)
-                if (!descripcionEstado.isNullOrBlank()) {
-                    append(" • ")
-                    append(descripcionEstado)
-                }
-                if (alertaPorVencer) {
-                    append(". Tu membresía está próxima a vencer; puedes renovarla en recepción.")
-                } else if (activa.renovacionAutomatica) {
-                    append(". Se renovará automáticamente al concluir el periodo actual.")
-                }
-            }
+            tvEstadoDetalle?.text = MembresiaVigenciaHelper.construirMensajeEstadoMembresia(
+                estadoNombre = estadoNombre,
+                descripcionEstado = descripcionEstado,
+                diasRestantes = diasRestantes,
+                renovacionAutomatica = activa.renovacionAutomatica,
+                tieneRenovacionProgramada = programadas.isNotEmpty()
+            )
 
             btnAccionPrincipal?.text = "Mostrar pase QR de acceso"
             btnAccionPrincipal?.setIconResource(R.drawable.ic_qr_scanner)
@@ -294,52 +301,85 @@ class MembresiaDetailBottomSheetFragment : BottomSheetDialogFragment() {
                 emitirAccionYCerrar(ACCION_VER_PLANES)
             }
         } else {
-            val ultima = data?.historial?.firstOrNull()
-            tvEstadoBadge?.text = if (data == null && consultando) {
-                "CONSULTANDO ESTADO"
-            } else {
-                "SIN MEMBRESÍA ACTIVA"
-            }
-            tvPlanNombre?.text = when {
-                data == null && consultando -> "Consultando membresía..."
-                ultima?.tipoMembresia?.nombre != null -> "Último plan: ${ultima.tipoMembresia.nombre}"
-                else -> "Sin membresía activa"
-            }
+            val programada = data?.membresiasProgramadas
+                .orEmpty()
+                .filter { MembresiaVigenciaHelper.esMembresiaProgramada(it) }
+                .minByOrNull { MembresiaVigenciaHelper.parsearFechaLocal(it.fechaInicio) ?: java.time.LocalDate.MAX }
 
-            tvDiasNumero?.text = "0"
-            tvDiasEtiqueta?.text = "días vigentes"
-            pbProgreso?.progress = 0
-
-            if (ultima != null) {
-                tvFechaInicio?.text = MembresiaVigenciaHelper.formatearFechaCorta(ultima.fechaInicio)
-                tvFechaFin?.text = MembresiaVigenciaHelper.formatearFechaCorta(ultima.fechaFin)
-                val duracionUltima = ultima.tipoMembresia?.duracionDias
-                tvDuracion?.text = if (duracionUltima != null) "$duracionUltima días" else "—"
-                tvPrecio?.text = ultima.tipoMembresia?.let {
+            if (programada != null) {
+                tvEstadoBadge?.text = "MEMBRESÍA PROGRAMADA"
+                tvPlanNombre?.text = programada.tipoMembresia?.nombre ?: "Plan programado"
+                tvDiasNumero?.text = (programada.tipoMembresia?.duracionDias ?: 0).toString()
+                tvDiasEtiqueta?.text = "días contratados"
+                pbProgreso?.progress = 0
+                tvFechaInicio?.text = MembresiaVigenciaHelper.formatearFechaCorta(programada.fechaInicio)
+                tvFechaFin?.text = MembresiaVigenciaHelper.formatearFechaCorta(programada.fechaFin)
+                val duracionProg = programada.tipoMembresia?.duracionDias
+                tvDuracion?.text = if (duracionProg != null) "$duracionProg días" else "—"
+                tvPrecio?.text = programada.tipoMembresia?.let {
                     MembresiaVigenciaHelper.formatearPrecioMxn(it.precio)
                 } ?: "—"
+                tvRenovacionValor?.text = if (programada.renovacionAutomatica) "Automática" else "Manual"
+                tvDescripcion?.text = programada.tipoMembresia?.descripcion?.takeIf { it.isNotBlank() }
+                    ?: "Tu plan programado iniciará automáticamente en la fecha de inicio indicada."
+                tvEstadoDetalle?.text =
+                    "Programada • Inicia el ${MembresiaVigenciaHelper.formatearFechaCorta(programada.fechaInicio)}"
+
+                btnAccionPrincipal?.text = "Ver planes disponibles"
+                btnAccionPrincipal?.setIconResource(R.drawable.ic_membership_card)
+                btnAccionPrincipal?.setOnClickListener {
+                    emitirAccionYCerrar(ACCION_VER_PLANES)
+                }
             } else {
-                tvFechaInicio?.text = "Sin registro"
-                tvFechaFin?.text = "Sin vigencia"
-                tvDuracion?.text = "—"
-                tvPrecio?.text = "—"
-            }
+                val ultima = data?.historial
+                    .orEmpty()
+                    .firstOrNull { !MembresiaVigenciaHelper.esMembresiaProgramada(it) }
+                tvEstadoBadge?.text = if (data == null && consultando) {
+                    "CONSULTANDO ESTADO"
+                } else {
+                    "SIN MEMBRESÍA ACTIVA"
+                }
+                tvPlanNombre?.text = when {
+                    data == null && consultando -> "Consultando membresía..."
+                    ultima?.tipoMembresia?.nombre != null -> "Último plan: ${ultima.tipoMembresia.nombre}"
+                    else -> "Sin membresía activa"
+                }
 
-            tvRenovacionValor?.text = "Sin renovación"
-            tvDescripcion?.text = ultima?.tipoMembresia?.descripcion?.takeIf { it.isNotBlank() }
-                ?: "Aún no cuentas con una membresía activa. Explora los planes disponibles para activar tu acceso a ApexGym."
+                tvDiasNumero?.text = "0"
+                tvDiasEtiqueta?.text = "días vigentes"
+                pbProgreso?.progress = 0
 
-            tvEstadoDetalle?.text = if (ultima != null) {
-                val ultimoEstado = ultima.estadoMembresia?.nombre ?: "Vencida"
-                "Último estado: $ultimoEstado • Puedes renovar o contratar un nuevo plan en recepción."
-            } else {
-                "Sin suscripción vigente • Elige un plan para comenzar a entrenar en ApexGym."
-            }
+                if (ultima != null) {
+                    tvFechaInicio?.text = MembresiaVigenciaHelper.formatearFechaCorta(ultima.fechaInicio)
+                    tvFechaFin?.text = MembresiaVigenciaHelper.formatearFechaCorta(ultima.fechaFin)
+                    val duracionUltima = ultima.tipoMembresia?.duracionDias
+                    tvDuracion?.text = if (duracionUltima != null) "$duracionUltima días" else "—"
+                    tvPrecio?.text = ultima.tipoMembresia?.let {
+                        MembresiaVigenciaHelper.formatearPrecioMxn(it.precio)
+                    } ?: "—"
+                } else {
+                    tvFechaInicio?.text = "Sin registro"
+                    tvFechaFin?.text = "Sin vigencia"
+                    tvDuracion?.text = "—"
+                    tvPrecio?.text = "—"
+                }
 
-            btnAccionPrincipal?.text = "Ver planes disponibles"
-            btnAccionPrincipal?.setIconResource(R.drawable.ic_membership_card)
-            btnAccionPrincipal?.setOnClickListener {
-                emitirAccionYCerrar(ACCION_VER_PLANES)
+                tvRenovacionValor?.text = "Sin renovación"
+                tvDescripcion?.text = ultima?.tipoMembresia?.descripcion?.takeIf { it.isNotBlank() }
+                    ?: "Aún no cuentas con una membresía activa. Explora los planes disponibles para activar tu acceso a ApexGym."
+
+                tvEstadoDetalle?.text = if (ultima != null) {
+                    val ultimoEstado = ultima.estadoMembresia?.nombre ?: "Vencida"
+                    "Último estado: $ultimoEstado • Puedes contratar o renovar un plan desde la sección de Membresías."
+                } else {
+                    "Sin suscripción vigente • Elige un plan para comenzar a entrenar en ApexGym."
+                }
+
+                btnAccionPrincipal?.text = "Ver planes disponibles"
+                btnAccionPrincipal?.setIconResource(R.drawable.ic_membership_card)
+                btnAccionPrincipal?.setOnClickListener {
+                    emitirAccionYCerrar(ACCION_VER_PLANES)
+                }
             }
             btnVerPlanes?.visibility = View.GONE
         }
@@ -443,16 +483,21 @@ class MembresiaDetailBottomSheetFragment : BottomSheetDialogFragment() {
         infoCol.addView(tvFechas)
         row.addView(infoCol)
 
-        val estadoStr = (item.estadoMembresia?.nombre ?: "Registrada").uppercase(Locale.getDefault())
+        val esProgramada = MembresiaVigenciaHelper.esMembresiaProgramada(item)
+        val estadoStr = if (esProgramada) {
+            "PROGRAMADA"
+        } else {
+            (item.estadoMembresia?.nombre ?: "Registrada").uppercase(Locale.getDefault())
+        }
         val tvEstado = TextView(context).apply {
             text = estadoStr
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(
-                if (estadoStr.contains("VIGENTE")) {
-                    ContextCompat.getColor(context, R.color.apex_orange)
-                } else {
-                    ContextCompat.getColor(context, R.color.apex_text_secondary)
+                when {
+                    esProgramada -> android.graphics.Color.parseColor("#1D4ED8")
+                    estadoStr.contains("VIGENTE") -> ContextCompat.getColor(context, R.color.apex_orange)
+                    else -> ContextCompat.getColor(context, R.color.apex_text_secondary)
                 }
             )
         }

@@ -4,7 +4,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/apex_bg_screen"
+    android:clickable="true"
     android:clipToPadding="false"
+    android:focusable="true"
     android:overScrollMode="never"
     android:paddingBottom="40dp">
 
@@ -402,91 +404,39 @@
                 android:padding="16dp">
 
                 <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/tilCorteEfectivoContado"
                     style="@style/Widget.Apex.TextInputLayout"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="8dp"
-                    android:hint="Efectivo contado en caja ($ MXN)">
+                    android:hint="Efectivo contado en caja ($ MXN)"
+                    app:placeholderText="0.00"
+                    app:placeholderTextColor="@color/apex_nav_inactive"
+                    app:prefixText="$ "
+                    app:prefixTextAppearance="@style/TextAppearance.Apex.InputPrefix"
+                    app:prefixTextColor="@color/apex_text_primary">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etCorteEfectivoContado"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:digits="0123456789.,"
+                        android:gravity="center_vertical"
                         android:inputType="numberDecimal"
+                        android:maxLength="14"
                         android:maxLines="1"
                         android:textColor="@color/apex_text_primary"
                         android:textSize="18sp"
-                        android:textStyle="bold"
-                        android:digits="0123456789."
-                        android:maxLength="10" />
+                        android:textStyle="bold" />
                 </com.google.android.material.textfield.TextInputLayout>
 
                 <TextView
                     android:id="@+id/tvCorteArqueoInfo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Ingresa el efectivo físico contado al cerrar turno"
+                    android:text="Ingresa el efectivo físico contado al cerrar la caja"
                     android:textColor="@color/apex_text_secondary"
                     android:textSize="12sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvToggleDesgloseCorte"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingVertical="4dp"
-                        android:text="Contar por denominaciones (opcional)"
-                        android:textColor="@color/apex_orange"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvCorteLimpiarDesglose"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="4dp"
-                        android:text="Limpiar"
-                        android:textColor="@color/apex_text_secondary"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/llCorteDesgloseContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/rvCorteDenominaciones"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:nestedScrollingEnabled="false" />
-
-                    <TextView
-                        android:id="@+id/tvCorteResumenDesglose"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="Billetes: $0.00 • Monedas: $0.00"
-                        android:textColor="@color/apex_text_secondary"
-                        android:textSize="12sp" />
-                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

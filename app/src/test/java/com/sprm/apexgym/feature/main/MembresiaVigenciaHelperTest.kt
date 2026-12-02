@@ -189,5 +189,67 @@ class MembresiaVigenciaHelperTest {
         assertNull(MembresiaVigenciaHelper.construirNombreCompleto(null))
         assertEquals("$599 MXN", MembresiaVigenciaHelper.formatearPrecioMxn(599.0))
         assertEquals("$1,250.50 MXN", MembresiaVigenciaHelper.formatearPrecioMxn(1250.5))
+
+        val msgNormal = MembresiaVigenciaHelper.construirMensajeEstadoMembresia(
+            estadoNombre = "Vigente",
+            descripcionEstado = null,
+            diasRestantes = 20L,
+            renovacionAutomatica = false
+        )
+        assertFalse(msgNormal.contains("vence pronto", ignoreCase = true))
+        assertFalse(msgNormal.contains("recepción", ignoreCase = true))
+
+        val msgPorVencer = MembresiaVigenciaHelper.construirMensajeEstadoMembresia(
+            estadoNombre = "Vigente",
+            descripcionEstado = null,
+            diasRestantes = 5L,
+            renovacionAutomatica = false
+        )
+        assertTrue(msgPorVencer.contains("vence pronto", ignoreCase = true))
+        assertFalse(msgPorVencer.contains("recepción", ignoreCase = true))
+
+        val msgProgramada = MembresiaVigenciaHelper.construirMensajeEstadoMembresia(
+            estadoNombre = "Vigente",
+            descripcionEstado = null,
+            diasRestantes = 3L,
+            renovacionAutomatica = false,
+            tieneRenovacionProgramada = true
+        )
+        assertTrue(msgProgramada.contains("plan programado", ignoreCase = true))
+    }
+
+    @Test
+    fun `esMembresiaProgramada y construirResumenHero distinguen membresia futura sin decir ultima vigencia`() {
+        val futura = ClienteMembresiaDto(
+            id = 10,
+            fechaInicio = "2026-12-03T00:00:00.000Z",
+            fechaFin = "2026-12-09T00:00:00.000Z",
+            tipoMembresia = planMensual,
+            estadoMembresia = EstadoMembresiaDto(id = 1, nombre = "Vigente")
+        )
+        assertTrue(MembresiaVigenciaHelper.esMembresiaProgramada(futura, hoy = hoyFijo))
+
+        val activaActual = ClienteMembresiaDto(
+            id = 8,
+            fechaInicio = "2026-11-15T00:00:00.000Z",
+            fechaFin = "2026-12-02T00:00:00.000Z",
+            tipoMembresia = planMensual,
+            estadoMembresia = EstadoMembresiaDto(id = 1, nombre = "Vigente")
+        )
+        assertFalse(MembresiaVigenciaHelper.esMembresiaProgramada(activaActual, hoy = hoyFijo))
+
+        val resumenSoloProgramada = MembresiaVigenciaHelper.construirResumenHero(
+            data = MiMembresiaResponseDto(
+                membresiaActiva = null,
+                membresiasProgramadas = listOf(futura),
+                historial = listOf(futura)
+            ),
+            cargando = false,
+            errorCarga = false,
+            hoy = hoyFijo
+        )
+        assertEquals("PROGRAMADA", resumenSoloProgramada.badgeTexto)
+        assertTrue(resumenSoloProgramada.subtituloTexto.contains("Inicia el 03 Dic 2026"))
+        assertFalse(resumenSoloProgramada.subtituloTexto.contains("Última vigencia"))
     }
 }

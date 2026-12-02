@@ -103,10 +103,14 @@ object CartManager {
     ): CartActionResult {
         asegurarInicializado(context)
 
-        if (producto.stockActual <= 0) {
+        if (!producto.disponibleCompra || producto.stockActual <= 0) {
             return CartActionResult(
                 exito = false,
-                mensaje = "El producto \"${producto.nombre}\" está agotado temporalmente."
+                mensaje = if (producto.stockActual <= 0) {
+                    "El producto \"${producto.nombre}\" está agotado temporalmente."
+                } else {
+                    "El producto \"${producto.nombre}\" no está disponible para venta."
+                }
             )
         }
 
@@ -232,6 +236,13 @@ object CartManager {
         servicio: ServicioClienteDto
     ): CartActionResult {
         asegurarInicializado(context)
+
+        if (!servicio.disponibleCompra) {
+            return CartActionResult(
+                exito = false,
+                mensaje = "El servicio \"${servicio.nombre}\" no está disponible para venta."
+            )
+        }
 
         val existente = items.firstOrNull {
             it.tipo == CartItemType.SERVICIO && it.id == servicio.id

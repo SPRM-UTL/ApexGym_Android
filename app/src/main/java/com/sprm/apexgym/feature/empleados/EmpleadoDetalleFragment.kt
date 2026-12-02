@@ -16,6 +16,8 @@ import com.sprm.apexgym.core.network.dataExitosa
 import com.sprm.apexgym.core.network.formatearFecha
 import com.sprm.apexgym.core.network.formatearMonedaSinSufijo
 import com.sprm.apexgym.core.network.mensajeDeError
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentEmpleadoDetalleBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,7 +42,7 @@ class EmpleadoDetalleFragment : BaseFragment<FragmentEmpleadoDetalleBinding>() {
     }
 
     private fun setupClickListeners() {
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener { popSeguro() }
 
         val irAEditar = View.OnClickListener {
             if (empleadoId > 0) {
@@ -232,16 +234,7 @@ class EmpleadoDetalleFragment : BaseFragment<FragmentEmpleadoDetalleBinding>() {
     }
 
     private fun navegar(fragment: Fragment) {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, fragment)
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(fragment, hideCurrent = true)
     }
 
     companion object {

@@ -111,7 +111,7 @@
     <string name="section_ver_catalogo">Ver catálogo</string>
 
     <string name="nav_inicio">INICIO</string>
-    <string name="nav_membresia">MEMBRESIA</string>
+    <string name="nav_membresia">MEMBRESÍA</string>
     <string name="nav_tienda">PRODUCTOS</string>
     <string name="nav_perfil">SERVICIOS</string>
 </resources>

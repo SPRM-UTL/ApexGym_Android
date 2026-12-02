@@ -150,6 +150,7 @@ data class ClientePerfilDto(
 data class MiMembresiaResponseDto(
     val cliente: ClientePerfilDto? = null,
     val membresiaActiva: ClienteMembresiaDto? = null,
+    val membresiasProgramadas: List<ClienteMembresiaDto>? = null,
     val historial: List<ClienteMembresiaDto>? = null
 )
 

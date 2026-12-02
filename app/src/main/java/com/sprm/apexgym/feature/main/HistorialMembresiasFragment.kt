@@ -57,6 +57,11 @@ class HistorialMembresiasFragment : BaseFragment<FragmentHistorialMembresiasBind
                     val data = body.data
                     val combinadas = buildList {
                         data.membresiaActiva?.let { add(it) }
+                        data.membresiasProgramadas.orEmpty().forEach { item ->
+                            if (none { it.id == item.id && item.id != 0 }) {
+                                add(item)
+                            }
+                        }
                         data.historial.orEmpty().forEach { item ->
                             if (none { it.id == item.id && item.id != 0 }) {
                                 add(item)
@@ -64,7 +69,6 @@ class HistorialMembresiasFragment : BaseFragment<FragmentHistorialMembresiasBind
                         }
                     }
 
-                    actualizarResumen(combinadas)
                     adapter.submitList(combinadas)
 
                     val vacio = combinadas.isEmpty()
@@ -95,41 +99,6 @@ class HistorialMembresiasFragment : BaseFragment<FragmentHistorialMembresiasBind
             binding.llEmptyMembresias.visibility = View.VISIBLE
             binding.tvEmptyMembresiasTitulo.text = mensaje
             binding.tvEmptyMembresiasSubtitulo.text = "Desliza hacia abajo para reintentar"
-        }
-    }
-
-    private fun actualizarResumen(lista: List<ClienteMembresiaDto>) {
-        binding.tvTotalPlanes.text = lista.size.toString()
-
-        val diasTotales = lista.sumOf { item ->
-            val inicio = parseFecha(item.fechaInicio)
-            val fin = parseFecha(item.fechaFin)
-            if (inicio != null && fin != null && !fin.isBefore(inicio)) {
-                (ChronoUnit.DAYS.between(inicio, fin) + 1L).coerceAtLeast(1L)
-            } else {
-                (item.tipoMembresia?.duracionDias ?: 0).toLong()
-            }
-        }
-        val fmtEntero = NumberFormat.getIntegerInstance(Locale.US)
-        binding.tvTotalDias.text = fmtEntero.format(diasTotales)
-
-        val totalInvertido = lista.sumOf { item ->
-            val estado = item.estadoMembresia?.nombre?.uppercase(Locale.getDefault()).orEmpty()
-            if (estado.contains("CANCEL")) 0.0 else (item.tipoMembresia?.precio ?: 0.0)
-        }
-        val fmtMoneda = NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = 0
-            maximumFractionDigits = if (totalInvertido % 1.0 == 0.0) 0 else 2
-        }
-        binding.tvTotalInvertido.text = "$${fmtMoneda.format(totalInvertido)}"
-    }
-
-    private fun parseFecha(iso: String?): LocalDate? {
-        if (iso.isNullOrBlank()) return null
-        return try {
-            LocalDate.parse(iso.trim().take(10))
-        } catch (_: Exception) {
-            null
         }
     }
 
@@ -183,11 +152,21 @@ class HistorialMembresiasFragment : BaseFragment<FragmentHistorialMembresiasBind
                     MembresiaVigenciaHelper.formatearPrecioMxn(it.precio)
                 } ?: "—"
 
-                val estadoStr = (item.estadoMembresia?.nombre ?: "Registrada")
-                    .uppercase(Locale.getDefault())
+                val esProgramada = MembresiaVigenciaHelper.esMembresiaProgramada(item)
+                val estadoStr = if (esProgramada) {
+                    "PROGRAMADA"
+                } else {
+                    (item.estadoMembresia?.nombre ?: "Registrada").uppercase(Locale.getDefault())
+                }
                 itemBinding.tvItemMembresiaEstado.text = estadoStr
 
                 when {
+                    esProgramada -> {
+                        itemBinding.tvItemMembresiaEstado.setBackgroundResource(R.drawable.bg_badge_blue)
+                        itemBinding.tvItemMembresiaEstado.setTextColor(
+                            ContextCompat.getColor(context, R.color.white)
+                        )
+                    }
                     estadoStr.contains("VIGENTE") || estadoStr.contains("ACTIV") -> {
                         itemBinding.tvItemMembresiaEstado.setBackgroundResource(R.drawable.bg_badge_green)
                         itemBinding.tvItemMembresiaEstado.setTextColor(

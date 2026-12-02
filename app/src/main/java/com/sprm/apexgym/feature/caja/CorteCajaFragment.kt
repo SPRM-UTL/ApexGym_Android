@@ -1,5 +1,6 @@
 package com.sprm.apexgym.feature.caja
 
+import android.graphics.Typeface
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -29,6 +30,8 @@ import com.sprm.apexgym.core.network.formatearMonedaSinSufijo
 import com.sprm.apexgym.core.network.mensajeDeError
 import com.sprm.apexgym.core.session.SessionManager
 import com.sprm.apexgym.core.ui.InputFilters
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentCorteCajaBinding
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -43,13 +46,7 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
     private var resumen: ResumenAperturaDto? = null
     private var efectivoEsperado: Double = 0.0
     private var empleadosResponsables: List<EmpleadoDto> = emptyList()
-
-    private val conteoDenominaciones = linkedMapOf<String, Int>().apply {
-        DesgloseEfectivo.DENOMINACIONES.forEach { put(it.clave, 0) }
-    }
-    private lateinit var denominacionAdapter: DenominacionEfectivoAdapter
-    private var efectivoEditadoManualmente = false
-    private var actualizandoDesdeDesglose = false
+    private var formateandoEfectivo: Boolean = false
 
     override fun getLayoutRes(): Int = R.layout.fragment_corte_caja
 
@@ -59,7 +56,7 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
         aperturaId = arguments?.getInt(ARG_APERTURA_ID, 0) ?: 0
 
         binding.rvCorteVentasMetodo.layoutManager = LinearLayoutManager(requireContext())
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener { popSeguro() }
 
         val ahora = Date()
         binding.tvCorteFecha.text = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(ahora)
@@ -67,40 +64,34 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
         binding.tvCorteResponsable.text = SessionManager.obtenerNombre(requireContext()) ?: "—"
         binding.tvCorteEstado.text = "EN PROCESO"
 
-        denominacionAdapter = DenominacionEfectivoAdapter(
-            items = DesgloseEfectivo.DENOMINACIONES,
-            conteo = conteoDenominaciones,
-            onCambioCantidad = { actualizarResumenDesglose(sincronizarContado = true) }
-        )
-        binding.rvCorteDenominaciones.apply {
-            layoutManager = LinearLayoutManager(requireContext())
-            itemAnimator = null
-            adapter = denominacionAdapter
-        }
-
-        binding.tvToggleDesgloseCorte.setOnClickListener {
-            val visible = binding.llCorteDesgloseContainer.visibility == View.VISIBLE
-            binding.llCorteDesgloseContainer.visibility = if (visible) View.GONE else View.VISIBLE
-            binding.tvToggleDesgloseCorte.text = if (visible) {
-                "Contar por denominaciones (opcional)"
-            } else {
-                "Ocultar conteo por denominaciones"
+        binding.tilCorteEfectivoContado.prefixTextView.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                alinearPrefijoEfectivo()
             }
         }
-
-        binding.tvCorteLimpiarDesglose.setOnClickListener {
-            conteoDenominaciones.keys.forEach { conteoDenominaciones[it] = 0 }
-            efectivoEditadoManualmente = false
-            denominacionAdapter.notifyDataSetChanged()
-            actualizarResumenDesglose(sincronizarContado = true)
+        binding.etCorteEfectivoContado.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            alinearPrefijoEfectivo()
         }
-
-        binding.etCorteEfectivoContado.filters = InputFilters.decimalAmount(maxIntegers = 7, maxDecimals = 2)
+        binding.etCorteEfectivoContado.setOnFocusChangeListener { _, _ ->
+            binding.etCorteEfectivoContado.post { alinearPrefijoEfectivo() }
+        }
         binding.etCorteObservaciones.filters = InputFilters.plainText(500, allowNewLines = true)
 
         binding.etCorteEfectivoContado.doAfterTextChanged { editable ->
-            if (!actualizandoDesdeDesglose) {
-                efectivoEditadoManualmente = !editable.isNullOrBlank()
+            if (formateandoEfectivo) return@doAfterTextChanged
+            val actual = editable?.toString().orEmpty()
+            val cursorActual = binding.etCorteEfectivoContado.selectionStart.coerceIn(0, actual.length)
+            val formateado = formatearMontoConComas(actual)
+            if (formateado != actual) {
+                formateandoEfectivo = true
+                val tokensAntesCursor = actual.substring(0, cursorActual).count { it.isDigit() || it == '.' }
+                binding.etCorteEfectivoContado.setText(formateado)
+                val nuevoCursor = calcularPosicionCursor(formateado, tokensAntesCursor)
+                binding.etCorteEfectivoContado.setSelection(nuevoCursor)
+                formateandoEfectivo = false
             }
             actualizarDiferencia()
         }
@@ -188,11 +179,22 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
                     "${resumenCargado.totales?.transaccionesVentas ?: 0} transacciones"
                 binding.tvCorteEfectivoCaja.text = efectivoEsperado.formatearMonedaSinSufijo()
                 binding.tvCorteDiferencia.text = "Esperado: ${efectivoEsperado.formatearMonedaSinSufijo()}"
-                binding.tvCorteArqueoInfo.text =
-                    "Fondo: ${resumenCargado.montoInicial.formatearMonedaSinSufijo()} • " +
-                        "Entradas: +${resumenCargado.totalEntradas.formatearMonedaSinSufijo()} • " +
-                        "Salidas: -${resumenCargado.totalSalidas.formatearMonedaSinSufijo()} • " +
-                        "Ventas ef.: ${resumenCargado.totalVentasEfectivo.formatearMonedaSinSufijo()}"
+                val entradasEf = if (resumenCargado.totalEntradasEfectivo > 0.0 || resumenCargado.totalEntradas == 0.0) {
+                    resumenCargado.totalEntradasEfectivo
+                } else {
+                    resumenCargado.totalEntradas
+                }
+                val salidasEf = if (resumenCargado.totalSalidasEfectivo > 0.0 || resumenCargado.totalSalidas == 0.0) {
+                    resumenCargado.totalSalidasEfectivo
+                } else {
+                    resumenCargado.totalSalidas
+                }
+                binding.tvCorteArqueoInfo.text = buildString {
+                    appendLine("Fondo inicial: ${resumenCargado.montoInicial.formatearMonedaSinSufijo()}")
+                    appendLine("+ Entradas en efectivo: ${entradasEf.formatearMonedaSinSufijo()}")
+                    appendLine("- Salidas en efectivo: ${salidasEf.formatearMonedaSinSufijo()}")
+                    append("= Esperado en cajón: ${efectivoEsperado.formatearMonedaSinSufijo()}")
+                }
                 binding.cvCorteDiferencias.visibility = View.GONE
                 binding.btnFinalizarCorte.isEnabled = true
 
@@ -207,30 +209,6 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
                 Toast.makeText(requireContext(), "No se pudo conectar con el servidor", Toast.LENGTH_LONG).show()
             }
         }
-    }
-
-    private fun actualizarResumenDesglose(sincronizarContado: Boolean) {
-        val calc = DesgloseEfectivo.calcularResumen(conteoDenominaciones)
-        binding.tvCorteResumenDesglose.text =
-            "Billetes: ${calc.totalBilletes.formatearMonedaSinSufijo()} • Monedas: ${calc.totalMonedas.formatearMonedaSinSufijo()}"
-        binding.tvCorteLimpiarDesglose.visibility =
-            if (calc.piezasTotales > 0) View.VISIBLE else View.GONE
-
-        if (sincronizarContado && !efectivoEditadoManualmente) {
-            actualizandoDesdeDesglose = true
-            try {
-                val texto = if (calc.piezasTotales > 0) {
-                    String.format(Locale.US, "%.2f", calc.total)
-                } else {
-                    ""
-                }
-                binding.etCorteEfectivoContado.setText(texto)
-                binding.etCorteEfectivoContado.setSelection(texto.length)
-            } finally {
-                actualizandoDesdeDesglose = false
-            }
-        }
-        actualizarDiferencia()
     }
 
     private fun renderizarVentasMetodo(resumenCargado: ResumenAperturaDto?) {
@@ -257,9 +235,85 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
         }
     }
 
+    private fun alinearPrefijoEfectivo() {
+        if (!isAdded || view == null) return
+        val editText = binding.etCorteEfectivoContado
+        val prefixView = binding.tilCorteEfectivoContado.prefixTextView
+        if (prefixView.visibility != View.VISIBLE) return
+        val editBaseline = editText.baseline
+        val prefixBaseline = prefixView.baseline
+        if (editBaseline <= 0 || prefixBaseline <= 0) return
+
+        val editLoc = IntArray(2)
+        val prefixLoc = IntArray(2)
+        editText.getLocationInWindow(editLoc)
+        prefixView.getLocationInWindow(prefixLoc)
+        val deltaY = ((editLoc[1] + editBaseline) - (prefixLoc[1] + prefixBaseline)).toFloat()
+        if (kotlin.math.abs(deltaY) >= 0.5f) {
+            prefixView.translationY += deltaY
+        }
+    }
+
+    private fun formatearMontoConComas(raw: String): String {
+        if (raw.isBlank()) return ""
+        val limpio = buildString {
+            var puntoEncontrado = false
+            for (ch in raw) {
+                if (ch.isDigit()) {
+                    append(ch)
+                } else if (ch == '.' && !puntoEncontrado) {
+                    puntoEncontrado = true
+                    append(ch)
+                }
+            }
+        }
+        if (limpio.isEmpty()) return ""
+
+        val indicePunto = limpio.indexOf('.')
+        val enteroRaw = if (indicePunto >= 0) limpio.substring(0, indicePunto) else limpio
+        val decimalesRaw = if (indicePunto >= 0) limpio.substring(indicePunto + 1).take(2) else null
+
+        val enteroLimitado = enteroRaw.take(7)
+        val enteroSinCeros = when {
+            enteroLimitado.isEmpty() && decimalesRaw != null -> "0"
+            enteroLimitado.isEmpty() -> ""
+            else -> enteroLimitado.trimStart('0').ifEmpty { "0" }
+        }
+        val enteroConComas = enteroSinCeros
+            .reversed()
+            .chunked(3)
+            .joinToString(",")
+            .reversed()
+
+        return if (decimalesRaw != null) "$enteroConComas.$decimalesRaw" else enteroConComas
+    }
+
+    private fun calcularPosicionCursor(formateado: String, tokensObjetivo: Int): Int {
+        if (tokensObjetivo <= 0) return 0
+        var vistos = 0
+        for (i in formateado.indices) {
+            val ch = formateado[i]
+            if (ch.isDigit() || ch == '.') {
+                vistos++
+                if (vistos == tokensObjetivo) return i + 1
+            }
+        }
+        return formateado.length
+    }
+
+    private fun leerEfectivoContado(): Double? {
+        val limpio = binding.etCorteEfectivoContado.text
+            ?.toString()
+            ?.replace(",", "")
+            ?.replace("$", "")
+            ?.trim()
+            .orEmpty()
+        if (limpio.isBlank()) return null
+        return limpio.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+    }
+
     private fun actualizarDiferencia() {
-        val texto = binding.etCorteEfectivoContado.text?.toString()?.trim()?.replace(',', '.')
-        val contado = texto?.toDoubleOrNull()
+        val contado = leerEfectivoContado()
         binding.tvCorteEfectivoCaja.text = efectivoEsperado.formatearMonedaSinSufijo()
 
         if (contado == null) {
@@ -303,16 +357,7 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
                 )
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Ver movimientos") { _, _ ->
-                    parentFragmentManager.beginTransaction()
-                        .setCustomAnimations(
-                            android.R.anim.fade_in,
-                            android.R.anim.fade_out,
-                            android.R.anim.fade_in,
-                            android.R.anim.fade_out
-                        )
-                        .replace(R.id.fragment_container, MovimientosCajaFragment.newInstance(actual.id))
-                        .addToBackStack(null)
-                        .commit()
+                    navigateToSubscreen(MovimientosCajaFragment.newInstance(actual.id), hideCurrent = true)
                 }
                 .show()
             return
@@ -332,14 +377,7 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
             return
         }
 
-        val calc = DesgloseEfectivo.calcularResumen(conteoDenominaciones)
-        val desgloseFinJson = DesgloseEfectivo.serializarJson(conteoDenominaciones)
-        val contado = binding.etCorteEfectivoContado.text
-            ?.toString()
-            ?.trim()
-            ?.replace(',', '.')
-            ?.toDoubleOrNull()
-            ?: if (calc.piezasTotales > 0) calc.total else null
+        val contado = leerEfectivoContado()
 
         if (contado == null || contado < 0) {
             Toast.makeText(requireContext(), "Ingresa el efectivo contado", Toast.LENGTH_SHORT).show()
@@ -372,14 +410,14 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Confirmar corte de caja")
             .setMessage(
-                "Esta acción cerrará el turno actual de ${actual.caja?.nombre ?: "la caja"}.\n\n" +
+                "Esta acción cerrará ${actual.caja?.nombre ?: "la caja"}.\n\n" +
                     "Efectivo esperado: ${efectivoEsperado.formatearMoneda()}\n" +
                     "Efectivo contado: ${contado.formatearMoneda()}\n" +
                     "Diferencia: ${diferencia.formatearMoneda()}"
             )
             .setNegativeButton("Revisar", null)
             .setPositiveButton("Confirmar corte") { _, _ ->
-                ejecutarCorte(actual, empleadoId, contado, observaciones, desgloseFinJson)
+                ejecutarCorte(actual, empleadoId, contado, observaciones, null)
             }
             .show()
     }
@@ -427,7 +465,7 @@ class CorteCajaFragment : BaseFragment<FragmentCorteCajaBinding>() {
                         )
                         .setCancelable(false)
                         .setPositiveButton("Aceptar") { _, _ ->
-                            parentFragmentManager.popBackStack()
+                            popSeguro()
                         }
                         .show()
                 }

@@ -21,6 +21,8 @@ import com.sprm.apexgym.core.network.client.RetrofitClient
 import com.sprm.apexgym.core.network.dataExitosa
 import com.sprm.apexgym.core.network.formatearFecha
 import com.sprm.apexgym.core.network.formatearMonedaSinSufijo
+import com.sprm.apexgym.core.ui.navigateToSubscreen
+import com.sprm.apexgym.core.ui.popSeguro
 import com.sprm.apexgym.databinding.FragmentHistorialCortesBinding
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -41,7 +43,7 @@ class HistorialCortesFragment : BaseFragment<FragmentHistorialCortesBinding>() {
         super.onViewCreated(view, savedInstanceState)
 
         binding.rvHistorialCortes.layoutManager = LinearLayoutManager(requireContext())
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener { popSeguro() }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
         binding.swipeRefresh.setOnRefreshListener { cargarCortes() }
 
@@ -220,23 +222,21 @@ class HistorialCortesFragment : BaseFragment<FragmentHistorialCortesBinding>() {
             ?: aperturaRel?.empleado?.nombreCompleto?.takeIf { it.isNotBlank() }
             ?: "Empleado"
 
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(
-                R.id.fragment_container,
-                CorteDetalleFragment.newInstance(
-                    corte = corte,
-                    cajaNombre = cajaNombre,
-                    responsable = responsable
-                )
-            )
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(
+            CorteDetalleFragment.newInstance(
+                corte = corte,
+                cajaNombre = cajaNombre,
+                responsable = responsable
+            ),
+            hideCurrent = true
+        )
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            cargarCortes()
+        }
     }
 
     private class CorteHolder(

@@ -1,5 +1,7 @@
 package com.sprm.apexgym.feature.tienda
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.TextUtils
@@ -7,6 +9,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -14,6 +17,8 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import com.sprm.apexgym.R
 import com.sprm.apexgym.core.network.EmpresaTicketConfig
 import com.sprm.apexgym.core.network.api.TransaccionPagoDto
@@ -47,6 +52,8 @@ class TicketCompraFragment : Fragment(R.layout.fragment_ticket_compra) {
         val itemsJson = args.getString(ARG_ITEMS_JSON)
         val clienteNombreArg = args.getString(ARG_CLIENTE_NOMBRE)?.takeIf { it.isNotBlank() }
         val empleadoNombreArg = args.getString(ARG_EMPLEADO_NOMBRE)?.takeIf { it.isNotBlank() }
+        val codigoQrEntrega = args.getString(ARG_CODIGO_QR_ENTREGA)?.takeIf { it.isNotBlank() }
+        val estadoEntrega = args.getString(ARG_ESTADO_ENTREGA)?.takeIf { it.isNotBlank() }
 
         val subtotalArg = if (args.containsKey(ARG_SUBTOTAL)) args.getDouble(ARG_SUBTOTAL) else Double.NaN
         val ivaArg = if (args.containsKey(ARG_IVA)) args.getDouble(ARG_IVA) else Double.NaN
@@ -107,8 +114,32 @@ class TicketCompraFragment : Fragment(R.layout.fragment_ticket_compra) {
         view.findViewById<View>(R.id.llTicketIgvRow)?.visibility =
             if (ivaFinal > 0.0) View.VISIBLE else View.GONE
         view.findViewById<View>(R.id.llTicketDescuentoRow)?.visibility = View.GONE
-        view.findViewById<View>(R.id.vDividerQr)?.visibility = View.GONE
-        view.findViewById<View>(R.id.llQrVerificationSection)?.visibility = View.GONE
+
+        val qrBitmap = if (!codigoQrEntrega.isNullOrBlank()) generarQrBitmap(codigoQrEntrega) else null
+        if (qrBitmap != null) {
+            view.findViewById<View>(R.id.vDividerQr)?.visibility = View.VISIBLE
+            view.findViewById<View>(R.id.llQrVerificationSection)?.visibility = View.VISIBLE
+            view.findViewById<ImageView>(R.id.ivQrVerification)?.setImageBitmap(qrBitmap)
+            val tvEstadoEntrega = view.findViewById<TextView>(R.id.tvTicketEstadoEntrega)
+            val entregado = estadoEntrega.equals("ENTREGADO", ignoreCase = true)
+            val pendientePago = estadoRaw.equals("PENDIENTE_PAGO", ignoreCase = true) ||
+                estadoRaw.equals("PENDIENTE", ignoreCase = true)
+            tvEstadoEntrega?.text = when {
+                entregado -> "Entregado en mostrador"
+                pendientePago -> "Reserva pendiente de pago - Presenta este QR hoy en recepción para pagar y recoger"
+                else -> "Pagado · Pendiente de entrega en mostrador"
+            }
+            tvEstadoEntrega?.setTextColor(
+                when {
+                    entregado -> Color.parseColor("#16A34A")
+                    pendientePago -> Color.parseColor("#1D4ED8")
+                    else -> ContextCompat.getColor(requireContext(), R.color.apex_orange)
+                }
+            )
+        } else {
+            view.findViewById<View>(R.id.vDividerQr)?.visibility = View.GONE
+            view.findViewById<View>(R.id.llQrVerificationSection)?.visibility = View.GONE
+        }
 
         rvTicketItems?.layoutManager = LinearLayoutManager(requireContext())
         rvTicketItems?.adapter = ItemsAdapter(items)
@@ -139,7 +170,9 @@ class TicketCompraFragment : Fragment(R.layout.fragment_ticket_compra) {
         }
 
         view.findViewById<View>(R.id.flClose)?.setOnClickListener {
-            parentFragmentManager.popBackStack()
+            parentFragmentManager.let { fm ->
+                if (!fm.isStateSaved && fm.backStackEntryCount > 0) fm.popBackStack()
+            }
         }
 
         view.findViewById<View>(R.id.flShare)?.setOnClickListener {
@@ -322,6 +355,23 @@ class TicketCompraFragment : Fragment(R.layout.fragment_ticket_compra) {
         override fun getItemCount(): Int = pagos.size
     }
 
+    private fun generarQrBitmap(contenido: String): Bitmap? {
+        return try {
+            val matrix = QRCodeWriter().encode(contenido, BarcodeFormat.QR_CODE, 420, 420)
+            val w = matrix.width
+            val h = matrix.height
+            Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).apply {
+                for (x in 0 until w) {
+                    for (y in 0 until h) {
+                        setPixel(x, y, if (matrix.get(x, y)) Color.BLACK else Color.WHITE)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun dp(valor: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP,
         valor.toFloat(),
@@ -341,6 +391,8 @@ class TicketCompraFragment : Fragment(R.layout.fragment_ticket_compra) {
         private const val ARG_IVA = "arg_iva"
         private const val ARG_CLIENTE_NOMBRE = "arg_cliente_nombre"
         private const val ARG_EMPLEADO_NOMBRE = "arg_empleado_nombre"
+        private const val ARG_CODIGO_QR_ENTREGA = "arg_codigo_qr_entrega"
+        private const val ARG_ESTADO_ENTREGA = "arg_estado_entrega"
 
         fun newInstance(
             transaccion: TransaccionPagoDto,
@@ -349,7 +401,9 @@ class TicketCompraFragment : Fragment(R.layout.fragment_ticket_compra) {
             subtotal: Double? = null,
             iva: Double? = null,
             clienteNombre: String? = null,
-            empleadoNombre: String? = null
+            empleadoNombre: String? = null,
+            codigoQrEntrega: String? = null,
+            estadoEntrega: String? = null
         ): TicketCompraFragment {
             return TicketCompraFragment().apply {
                 arguments = Bundle().apply {
@@ -365,6 +419,8 @@ class TicketCompraFragment : Fragment(R.layout.fragment_ticket_compra) {
                     if (iva != null) putDouble(ARG_IVA, iva)
                     if (!clienteNombre.isNullOrBlank()) putString(ARG_CLIENTE_NOMBRE, clienteNombre)
                     if (!empleadoNombre.isNullOrBlank()) putString(ARG_EMPLEADO_NOMBRE, empleadoNombre)
+                    if (!codigoQrEntrega.isNullOrBlank()) putString(ARG_CODIGO_QR_ENTREGA, codigoQrEntrega)
+                    if (!estadoEntrega.isNullOrBlank()) putString(ARG_ESTADO_ENTREGA, estadoEntrega)
                 }
             }
         }

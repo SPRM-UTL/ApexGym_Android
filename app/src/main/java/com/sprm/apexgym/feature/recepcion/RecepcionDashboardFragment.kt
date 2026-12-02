@@ -24,6 +24,7 @@ import com.sprm.apexgym.core.network.dataExitosa
 import com.sprm.apexgym.core.network.fechaHoyIso
 import com.sprm.apexgym.core.network.formatearHora
 import com.sprm.apexgym.core.network.mensajeDeError
+import com.sprm.apexgym.core.ui.navigateToSubscreen
 import com.sprm.apexgym.databinding.FragmentRecepcionDashboardBinding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -36,6 +37,7 @@ class RecepcionDashboardFragment : BaseFragment<FragmentRecepcionDashboardBindin
 
     private var asistencias: List<AsistenciaDto> = emptyList()
     private var searchJob: Job? = null
+    private var yaCargoDatos = false
 
     override fun getLayoutRes(): Int = R.layout.fragment_recepcion_dashboard
 
@@ -85,7 +87,7 @@ class RecepcionDashboardFragment : BaseFragment<FragmentRecepcionDashboardBindin
 
         binding.cvScanQR.setOnClickListener { abrirEscanerQr() }
         binding.swipeRefresh.setColorSchemeResources(R.color.apex_orange)
-        binding.swipeRefresh.setOnRefreshListener { cargarResumenRecepcion() }
+        binding.swipeRefresh.setOnRefreshListener { cargarResumenRecepcion(silencioso = yaCargoDatos) }
         binding.ivScanQR.setOnClickListener { abrirEscanerQr() }
         binding.cvManualAccess.setOnClickListener { abrirAccesoManual() }
         binding.tvVerTodosAccesos.setOnClickListener { abrirHistorialAsistencias() }
@@ -94,10 +96,17 @@ class RecepcionDashboardFragment : BaseFragment<FragmentRecepcionDashboardBindin
         binding.rvRecentAccess.layoutManager = LinearLayoutManager(requireContext())
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            cargarResumenRecepcion(silencioso = yaCargoDatos)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        if (view != null) {
-            cargarResumenRecepcion()
+        if (view != null && !isHidden) {
+            cargarResumenRecepcion(silencioso = yaCargoDatos)
         }
     }
 
@@ -210,64 +219,30 @@ class RecepcionDashboardFragment : BaseFragment<FragmentRecepcionDashboardBindin
 
         card.addView(row)
         card.setOnClickListener {
-            parentFragmentManager.beginTransaction()
-                .setCustomAnimations(
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-                .replace(R.id.fragment_container, AccesoManualFragment.newInstance(cliente.id))
-                .addToBackStack(null)
-                .commit()
+            navigateToSubscreen(AccesoManualFragment.newInstance(cliente.id), hideCurrent = true)
         }
         return card
     }
 
     private fun abrirEscanerQr() {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, QrScannerFragment())
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(QrScannerFragment(), hideCurrent = true)
     }
 
     private fun abrirAccesoManual() {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, AccesoManualFragment())
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(AccesoManualFragment(), hideCurrent = true)
     }
 
     private fun abrirHistorialAsistencias() {
-        parentFragmentManager.beginTransaction()
-            .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
-            )
-            .replace(R.id.fragment_container, HistorialAsistenciasFragment())
-            .addToBackStack(null)
-            .commit()
+        navigateToSubscreen(HistorialAsistenciasFragment(), hideCurrent = true)
     }
 
-    private fun cargarResumenRecepcion() {
-        binding.tvEntradasHoy.text = "…"
-        binding.tvEntradasDiff.text = "Cargando…"
-        binding.tvEnGimnasio.text = "…"
-        binding.tvCapacidad.text = "Visitantes del día"
+    private fun cargarResumenRecepcion(silencioso: Boolean = false) {
+        if (!silencioso || !yaCargoDatos) {
+            binding.tvEntradasHoy.text = "…"
+            binding.tvEntradasDiff.text = "Cargando…"
+            binding.tvEnGimnasio.text = "…"
+            binding.tvCapacidad.text = "Visitantes del día"
+        }
 
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -297,6 +272,7 @@ class RecepcionDashboardFragment : BaseFragment<FragmentRecepcionDashboardBindin
                 }
 
                 asistencias = data.asistencias
+                yaCargoDatos = true
                 binding.tvEntradasHoy.text = data.total.toString()
                 binding.tvEntradasDiff.text = if (data.total == 1) "1 acceso hoy" else "${data.total} accesos hoy"
 

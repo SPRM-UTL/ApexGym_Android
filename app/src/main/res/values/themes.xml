@@ -121,5 +121,10 @@
         <item name="android:textColorHint">@color/apex_text_secondary</item>
     </style>
 
+    <style name="TextAppearance.Apex.InputPrefix" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <style name="Widget.Material3.Chip.Choice" parent="Widget.Material3.Chip.Filter" />
 </resources>

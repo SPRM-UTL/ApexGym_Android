@@ -50,7 +50,11 @@ class AperturaCajaFragment : BaseFragment<FragmentAperturaCajaBinding>() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        binding.flClose.setOnClickListener { parentFragmentManager.popBackStack() }
+        binding.flClose.setOnClickListener {
+            if (!parentFragmentManager.isStateSaved && parentFragmentManager.backStackEntryCount > 0) {
+                parentFragmentManager.popBackStack()
+            }
+        }
 
         denominacionAdapter = DenominacionEfectivoAdapter(
             items = DesgloseEfectivo.DENOMINACIONES,
